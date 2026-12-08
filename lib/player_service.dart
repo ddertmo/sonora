@@ -1,0 +1,204 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+
+import 'models.dart';
+
+class PlayerService extends ChangeNotifier {
+  PlayerService() {
+    _indexSubscription = player.currentIndexStream.listen((index) {
+      if (index == null) return;
+      if (index == _currentIndex) return;
+      _currentIndex = index;
+      notifyListeners();
+    });
+    _stateSubscription = player.playerStateStream.listen((_) {
+      notifyListeners();
+    });
+  }
+
+  final AudioPlayer player = AudioPlayer();
+  final List<LibraryTrack> _queue = <LibraryTrack>[];
+  StreamSubscription<int?>? _indexSubscription;
+  StreamSubscription<PlayerState>? _stateSubscription;
+
+  int _currentIndex = -1;
+  bool _loading = false;
+  String? _error;
+
+  List<LibraryTrack> get queue => List<LibraryTrack>.unmodifiable(_queue);
+
+  /// Explicit alias used by the full player screen.
+  List<LibraryTrack> get queueTracks => queue;
+
+  int get currentIndex => _currentIndex;
+  bool get isLoading => _loading;
+  String? get error => _error;
+
+  bool get shuffleEnabled => player.shuffleModeEnabled;
+  Stream<bool> get shuffleModeStream => player.shuffleModeEnabledStream;
+
+  LoopMode get repeatMode => player.loopMode;
+  Stream<LoopMode> get repeatModeStream => player.loopModeStream;
+
+  LibraryTrack? get currentTrack {
+    if (_currentIndex < 0 || _currentIndex >= _queue.length) return null;
+    return _queue[_currentIndex];
+  }
+
+  bool get isPlaying => player.playing;
+  bool get hasNext => player.hasNext;
+  bool get hasPrevious => player.hasPrevious;
+
+  Stream<Duration> get positionStream => player.positionStream;
+  Stream<Duration?> get durationStream => player.durationStream;
+  Stream<PlayerState> get playerStateStream => player.playerStateStream;
+
+  Future<void> setQueue(
+    List<LibraryTrack> tracks, {
+    int initialIndex = 0,
+    bool autoplay = true,
+  }) async {
+    if (tracks.isEmpty) {
+      await clear();
+      return;
+    }
+
+    final requested = tracks[initialIndex.clamp(0, tracks.length - 1)];
+    final playable = tracks
+        .where((track) => File(track.filePath).existsSync())
+        .toList(growable: false);
+    if (playable.isEmpty) {
+      _error = 'These files are no longer on disk.';
+      notifyListeners();
+      return;
+    }
+
+    var startIndex = playable.indexWhere((track) => track.id == requested.id);
+    if (startIndex < 0) startIndex = 0;
+
+    _loading = true;
+    _error = null;
+    notifyListeners();
+    try {
+      _queue
+        ..clear()
+        ..addAll(playable);
+      _currentIndex = startIndex;
+      final sources = playable
+          .map((track) => AudioSource.file(track.filePath, tag: track))
+          .toList(growable: false);
+      await player.setAudioSources(
+        sources,
+        initialIndex: startIndex,
+        initialPosition: Duration.zero,
+      );
+      if (autoplay) {
+        // just_audio's play() future only completes when playback pauses or
+        // ends; awaiting it here would leave the queue permanently "loading".
+        unawaited(player.play());
+      }
+    } catch (error) {
+      _error = 'Could not play this track: $error';
+      _queue.clear();
+      _currentIndex = -1;
+    } finally {
+      _loading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> togglePlayPause() async {
+    if (player.playing) {
+      await player.pause();
+    } else {
+      if (_queue.isEmpty) return;
+      await player.play();
+    }
+  }
+
+  Future<void> play() async {
+    if (_queue.isNotEmpty) await player.play();
+  }
+
+  Future<void> pause() => player.pause();
+
+  Future<void> next() async {
+    if (!player.hasNext) return;
+    await player.seekToNext();
+    await player.play();
+  }
+
+  Future<void> previous() async {
+    if (!player.hasPrevious) return;
+    await player.seekToPrevious();
+    await player.play();
+  }
+
+  Future<void> seek(Duration position) => player.seek(position);
+
+  /// Jumps to a queue entry and resumes playback. Used by the Up next list.
+  Future<void> seekToIndex(int index) async {
+    if (index < 0 || index >= _queue.length) return;
+    await player.seek(Duration.zero, index: index);
+    _currentIndex = index;
+    notifyListeners();
+    await player.play();
+  }
+
+  Future<void> setShuffleEnabled(bool enabled) async {
+    await player.setShuffleModeEnabled(enabled);
+    notifyListeners();
+  }
+
+  Future<void> toggleShuffle() => setShuffleEnabled(!shuffleEnabled);
+
+  /// Cycles off -> all -> one, matching the three-state repeat button.
+  Future<void> cycleRepeatMode() async {
+    await player.setLoopMode(nextRepeatMode(repeatMode));
+    notifyListeners();
+  }
+
+  /// Keeps the queue in sync after a library rename. A renamed current track
+  /// has a new file path, so playback is stopped rather than pointing at a
+  /// stale source; non-current entries are simply replaced.
+  Future<void> syncLibraryTrack(String oldId, LibraryTrack updated) async {
+    final index = _queue.indexWhere((track) => track.id == oldId);
+    if (index < 0) return;
+    final wasCurrent = _currentIndex == index;
+    _queue[index] = updated;
+    if (wasCurrent) {
+      await clear();
+    } else {
+      notifyListeners();
+    }
+  }
+
+  Future<void> clear() async {
+    _queue.clear();
+    _currentIndex = -1;
+    _error = null;
+    await player.stop();
+    notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    _indexSubscription?.cancel();
+    _stateSubscription?.cancel();
+    player.dispose();
+    super.dispose();
+  }
+}
+
+/// Pure repeat-button state machine, kept outside [PlayerService] so it is
+/// unit-testable without a platform player.
+LoopMode nextRepeatMode(LoopMode current) => switch (current) {
+      LoopMode.off => LoopMode.all,
+      LoopMode.all => LoopMode.one,
+      LoopMode.one => LoopMode.off,
+    };
+
+bool toggledShuffle(bool current) => !current;

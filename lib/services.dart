@@ -1,0 +1,95 @@
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'audio_metadata_service.dart';
+import 'converter_service.dart';
+import 'diagnostics_store.dart';
+import 'history_store.dart';
+import 'job_foreground_service.dart';
+import 'job_manager.dart';
+import 'library_store.dart';
+import 'lyrics_service.dart';
+import 'player_service.dart';
+import 'settings_store.dart';
+import 'ytdlp_service.dart';
+
+class SonoraServices {
+  SonoraServices({
+    required this.settings,
+    required this.history,
+    required this.library,
+    required this.diagnostics,
+    required this.converter,
+    required this.ytdlp,
+    required this.player,
+    required this.audioMetadata,
+    required this.lyrics,
+    required this.jobManager,
+  });
+
+  final SettingsStore settings;
+  final HistoryStore history;
+  final LibraryStore library;
+  final DiagnosticsStore diagnostics;
+  final ConverterService converter;
+  final YtdlpService ytdlp;
+  final PlayerService player;
+  final AudioMetadataService audioMetadata;
+  final LyricsService lyrics;
+  final JobManager jobManager;
+
+  static Future<SonoraServices> create() async {
+    final prefs = await SharedPreferences.getInstance();
+
+    final settings = SettingsStore(prefs);
+    final diagnostics = DiagnosticsStore(prefs);
+    final history = HistoryStore(prefs);
+    final audioMetadata = AudioMetadataService();
+    final lyrics = LyricsService(audioMetadata: audioMetadata);
+    final library = LibraryStore(prefs, audioMetadata: audioMetadata);
+
+    await settings.load();
+    await diagnostics.load();
+    await history.load();
+    await library.load();
+
+    final converter = ConverterService();
+    final ytdlp = YtdlpService(
+      converter: converter,
+      library: library,
+      history: history,
+      diagnostics: diagnostics,
+      settings: settings,
+    );
+    final player = PlayerService();
+    final jobManager = JobManager(
+      executor: YtdlpJobExecutor(ytdlp),
+      prefs: prefs,
+      notificationBridge: MethodChannelJobNotificationBridge(),
+    );
+    await jobManager.loadPreviews();
+
+    return SonoraServices(
+      settings: settings,
+      history: history,
+      library: library,
+      diagnostics: diagnostics,
+      converter: converter,
+      ytdlp: ytdlp,
+      player: player,
+      audioMetadata: audioMetadata,
+      lyrics: lyrics,
+      jobManager: jobManager,
+    );
+  }
+
+  void dispose() {
+    jobManager.dispose();
+    ytdlp.dispose();
+    converter.dispose();
+    player.dispose();
+    settings.dispose();
+    history.dispose();
+    library.dispose();
+    diagnostics.dispose();
+  }
+}

@@ -1,0 +1,32 @@
+name: sonora
+description: "Sonora — Paste. Download. Listen."
+publish_to: 'none'
+version: 1.0.0+1
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  material_ui: ^1.12.0
+  cupertino_icons: ^1.0.8
+  ffmpeg_kit_flutter_new_audio: 3.0.0
+  file_picker: 13.4.1
+  android_file_picker: 2.2.2
+  just_audio: 0.10.6
+  share_plus: 13.3.1
+  path_provider: 2.1.6
+  permission_handler: 13.0.2
+  shared_preferences: 2.5.6
+  audio_metadata_reader: 1.8.1
+  flutter_lyric: 4.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^6.0.0
+
+flutter:
+  uses-material-design: true
