@@ -269,7 +269,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
             final myJob = _activeJobForUrl(manager);
 
             return ListView(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
               children: <Widget>[
                 SurfaceCard(
                   padding:
@@ -336,14 +336,19 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                   onSelected: (bitrate) => setState(() => _bitrate = bitrate),
                 ),
                 const SizedBox(height: 14),
-                SwitchListTile.adaptive(
-                  contentPadding: EdgeInsets.zero,
-                  value: _fetchLyrics,
-                  onChanged: busy ? null : (value) => setState(() => _fetchLyrics = value),
-                  title: const Text('Include lyrics/captions'),
-                  subtitle: const Text(
-                    'Fetch synced lyrics when available (some videos have none).',
-                    style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                SurfaceCard(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                  child: SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    value: _fetchLyrics,
+                    onChanged: busy
+                        ? null
+                        : (value) => setState(() => _fetchLyrics = value),
+                    title: const Text('Download lyrics when available'),
+                    subtitle: const Text(
+                      'Saves synced lyrics/captions when the source has them. Some videos have none.',
+                      style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
