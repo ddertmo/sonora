@@ -36,6 +36,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
   bool _nameEdited = false;
   bool _artistEdited = false;
   bool _canceling = false;
+  bool _fetchLyrics = true;
   AudioFormat _format = AudioFormat.mp3;
   int _bitrate = 320;
   String? _lastSuggestedName;
@@ -140,7 +141,25 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
     if (!mounted) return;
     final alert = manager.takeAlert(finished.id);
     if (alert == null) return;
+    if (alert.success) {
+      final track = alert.job.finishedTrack;
+      if (track != null) {
+        // Best-effort: prefetch/cache lyrics when user opted in.
+        // Uses existing LyricsService (embedded tags then LRCLIB cache).
+        // Some videos have no lyrics; this is a no-op in that case.
+        await _prefetchLyricsIfRequested(track);
+      }
+    }
     await _presentAlert(alert);
+  }
+
+  Future<void> _prefetchLyricsIfRequested(LibraryTrack track) async {
+    if (!_fetchLyrics) return;
+    try {
+      await SonoraScope.of(context).lyrics.fetchLyrics(track);
+    } catch (_) {
+      // Best-effort only.
+    }
   }
 
   Future<void> _presentAlert(PendingJobAlert alert) async {
@@ -316,7 +335,18 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                   enabled: !busy,
                   onSelected: (bitrate) => setState(() => _bitrate = bitrate),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 14),
+                SwitchListTile.adaptive(
+                  contentPadding: EdgeInsets.zero,
+                  value: _fetchLyrics,
+                  onChanged: busy ? null : (value) => setState(() => _fetchLyrics = value),
+                  title: const Text('Include lyrics/captions'),
+                  subtitle: const Text(
+                    'Fetch synced lyrics when available (some videos have none).',
+                    style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                  ),
+                ),
+                const SizedBox(height: 8),
                 if (myJob != null) ...<Widget>[
                   JobProgressCard(
                     label: myJob.phaseLabel,

@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_lyric/flutter_lyric.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:material_ui/material_ui.dart';
@@ -86,6 +88,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
   @override
   void dispose() {
     _player?.removeListener(_onPlayerChanged);
+    SystemChrome.setEnabledSystemUIMode(
+      SystemUiMode.manual,
+      overlays: SystemUiOverlay.values,
+    );
     super.dispose();
   }
 
@@ -97,6 +103,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _lyricsFuture = null;
     _artworkFuture = track == null ? null : _loadArtwork(track);
     if (mounted) setState(() {});
+  }
+
+  void _setFullscreen(bool value) {
+    setState(() => _spotifyMode = value);
+    if (value) {
+      SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+    } else {
+      SystemChrome.setEnabledSystemUIMode(
+        SystemUiMode.manual,
+        overlays: SystemUiOverlay.values,
+      );
+    }
   }
 
   Future<AudioTagInfo?> _loadArtwork(LibraryTrack track) async {
@@ -138,6 +156,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         builder: (context, _) {
           final track = player.currentTrack;
           if (track == null) return _nothingPlaying(context);
+          if (_spotifyMode) {
+            return _fullscreenLyricsView(context, track, player);
+          }
           return SafeArea(
             child: Column(
               children: <Widget>[
@@ -150,92 +171,81 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     allowPlay: false,
                   ),
                 ),
-                if (_spotifyMode)
-                  Expanded(
-                    child: _spotifyView(context, track, player),
-                  )
-                else
-                  Expanded(
-                    child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
-                      child: Column(
-                        children: <Widget>[
-                          _artwork(track),
-                          const SizedBox(height: 22),
-                          Text(
-                            track.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.w700,
-                              height: 1.2,
-                            ),
+                Expanded(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 28),
+                    child: Column(
+                      children: <Widget>[
+                        _artwork(track),
+                        const SizedBox(height: 22),
+                        Text(
+                          track.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w700,
+                            height: 1.2,
                           ),
-                          const SizedBox(height: 4),
-                          Text(
-                            track.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: SonoraColors.muted,
-                              fontSize: 16,
-                            ),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          track.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: SonoraColors.muted,
+                            fontSize: 16,
                           ),
-                          const SizedBox(height: 14),
-                          SeekBar(
-                            player: player,
-                            fallbackDurationMs: track.durationMs,
-                            compact: false,
-                          ),
-                          const SizedBox(height: 4),
-                          _controls(player),
-                          const SizedBox(height: 8),
-                          Row(
-                            children: <Widget>[
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => _toggleLyrics(track),
-                                  icon: Icon(
-                                    _showLyrics
-                                        ? Icons.album_outlined
-                                        : Icons.lyrics_outlined,
-                                    size: 18,
-                                  ),
-                                  label: Text(_showLyrics ? 'Artwork' : 'Lyrics'),
+                        ),
+                        const SizedBox(height: 14),
+                        SeekBar(
+                          player: player,
+                          fallbackDurationMs: track.durationMs,
+                          compact: false,
+                        ),
+                        const SizedBox(height: 4),
+                        _controls(player),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: <Widget>[
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () => _toggleLyrics(track),
+                                icon: Icon(
+                                  _showLyrics
+                                      ? Icons.album_outlined
+                                      : Icons.lyrics_outlined,
+                                  size: 18,
                                 ),
+                                label: Text(_showLyrics ? 'Artwork' : 'Lyrics'),
                               ),
-                              const SizedBox(width: 10),
-                              Expanded(
-                                child: OutlinedButton.icon(
-                                  onPressed: () => setState(() {
-                                    _spotifyMode = !_spotifyMode;
-                                    if (_spotifyMode && !_showLyrics) {
-                                      _toggleLyrics(track);
-                                    }
-                                  }),
-                                  icon: Icon(
-                                    _spotifyMode
-                                        ? Icons.fullscreen_exit_rounded
-                                        : Icons.fullscreen_rounded,
-                                    size: 18,
-                                  ),
-                                  label: Text(
-                                    _spotifyMode ? 'Normal view' : 'Full screen',
-                                  ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: OutlinedButton.icon(
+                                onPressed: () {
+                                  if (!_showLyrics) _toggleLyrics(track);
+                                  _setFullscreen(true);
+                                },
+                                icon: const Icon(
+                                  Icons.fullscreen_rounded,
+                                  size: 18,
                                 ),
+                                label: const Text('Full screen'),
                               ),
-                            ],
-                          ),
-                          const SizedBox(height: 20),
-                          _queue(player, track),
-                          const SizedBox(height: 18),
-                        ],
-                      ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 20),
+                        _queue(player, track),
+                        const SizedBox(height: 18),
+                      ],
                     ),
                   ),
+                ),
               ],
             ),
           );
@@ -244,172 +254,164 @@ class _PlayerScreenState extends State<PlayerScreen> {
     );
   }
 
-  Widget _spotifyView(BuildContext context, LibraryTrack track, PlayerService player) {
-    return Stack(
-      children: <Widget>[
-        // Full-screen artwork background.
-        Positioned.fill(
-          child: _coverImage(track, TrackArtwork(track: track, size: double.infinity, radius: 0)),
-        ),
-        // Darkened backdrop so lyrics are readable.
-        Positioned.fill(
-          child: Container(
-            color: Colors.black.withValues(alpha: 0.45),
+  Widget _fullscreenLyricsView(BuildContext context, LibraryTrack track, PlayerService player) {
+    // Full-screen lyrics view: blurred artwork background, no play button/seek/queue.
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        _setFullscreen(false);
+      },
+      child: Stack(
+        fit: StackFit.expand,
+        children: <Widget>[
+          // Artwork background (blurred).
+          Positioned.fill(
+            child: _coverImageFill(track),
           ),
-        ),
-        Column(
-          children: <Widget>[
-            const SizedBox(height: 16),
-            Row(
-              children: <Widget>[
-                IconButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
-                  tooltip: 'Close player',
+          Positioned.fill(
+            child: ClipRect(
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.45),
                 ),
-                const Expanded(
-                  child: Center(
-                    child: Text(
-                      'Playing from your library',
-                      style: TextStyle(
-                        color: SonoraColors.muted,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ),
-                IconButton(
-                  onPressed: () => showTrackActions(
-                    context,
-                    track,
-                    queue: player.queueTracks,
-                    index: player.currentIndex,
-                    allowPlay: false,
-                  ),
-                  icon: const Icon(Icons.more_vert_rounded),
-                  tooltip: 'Track actions',
-                ),
-              ],
+              ),
             ),
-            Expanded(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: <Widget>[
-                  if (_showLyrics) ...<Widget>[
-                    Container(
-                      margin: const EdgeInsets.symmetric(horizontal: 32),
-                      padding: const EdgeInsets.all(20),
-                      decoration: BoxDecoration(
-                        color: Colors.black.withValues(alpha: 0.55),
-                        borderRadius: BorderRadius.circular(20),
-                      ),
-                      child: FutureBuilder<LyricsResult?>(
-                        future: _lyricsFuture,
-                        builder: (context, snapshot) {
-                          if (snapshot.connectionState == ConnectionState.waiting) {
-                            return Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: <Widget>[
-                                SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(strokeWidth: 2),
-                                ),
-                                SizedBox(height: 12),
-                                Text(
-                                  'Finding lyrics…',
-                                  style: TextStyle(color: SonoraColors.muted),
-                                ),
-                              ],
-                            );
-                          }
-                          final result = snapshot.data;
-                          if (result == null || !result.hasLyrics) {
-                            return Column(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: <Widget>[
-                                Icon(
-                                  Icons.lyrics_outlined,
-                                  color: SonoraColors.muted,
-                                  size: 36,
-                                ),
-                                SizedBox(height: 10),
-                                Text('No lyrics found for this song'),
-                                SizedBox(height: 10),
-                                OutlinedButton(
-                                  onPressed: () => _retryLyrics(track),
-                                  child: Text('Retry'),
-                                ),
-                              ],
-                            );
-                          }
-                          return _LyricsPanel(
-                            result: result,
-                            player: player,
-                          );
-                        },
-                      ),
-                    ),
-                  ] else ...<Widget>[
-                    Text(
-                      track.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 26,
-                        fontWeight: FontWeight.w700,
-                        height: 1.25,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      track.artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        color: Colors.white70,
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 26),
-                  SeekBar(
-                    player: player,
-                    fallbackDurationMs: track.durationMs,
-                    compact: false,
-                  ),
-                  const SizedBox(height: 12),
-                  _controls(player),
-                  const SizedBox(height: 12),
-                  Row(
+          ),
+          // Content.
+          SafeArea(
+            child: Column(
+              children: <Widget>[
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+                  child: Row(
                     children: <Widget>[
-                      Expanded(
-                        child: OutlinedButton.icon(
-                          onPressed: () => setState(() {
-                            _spotifyMode = !_spotifyMode;
-                          }),
-                          icon: const Icon(
-                            Icons.fullscreen_exit_rounded,
-                            size: 18,
+                      IconButton(
+                        onPressed: () => _setFullscreen(false),
+                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
+                        tooltip: 'Close full screen',
+                      ),
+                      const Expanded(
+                        child: Center(
+                          child: Text(
+                            'Playing from your library',
+                            style: TextStyle(
+                              color: SonoraColors.muted,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
                           ),
-                          label: const Text('Normal view'),
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => showTrackActions(
+                          context,
+                          track,
+                          queue: player.queueTracks,
+                          index: player.currentIndex,
+                          allowPlay: false,
+                        ),
+                        icon: const Icon(Icons.more_vert_rounded),
+                        tooltip: 'Track actions',
+                      ),
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(24, 8, 24, 8),
+                  child: Column(
+                    children: <Widget>[
+                      Text(
+                        track.title,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          fontSize: 24,
+                          fontWeight: FontWeight.w700,
+                          height: 1.2,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        track.artist,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 15,
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 24),
-                  _queue(player, track),
-                  const SizedBox(height: 18),
-                ],
-              ),
+                ),
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                    child: _fullscreenLyricsBody(track, player),
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
-      ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _fullscreenLyricsBody(LibraryTrack track, PlayerService player) {
+    _lyricsFuture ??= _fetchLyrics(track);
+    return FutureBuilder<LyricsResult?>(
+      future: _lyricsFuture,
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+                SizedBox(height: 12),
+                Text('Finding lyrics…', style: TextStyle(color: SonoraColors.muted)),
+              ],
+            ),
+          );
+        }
+        final result = snapshot.data;
+        if (result == null || !result.hasLyrics) {
+          return Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                const Icon(Icons.lyrics_outlined, color: SonoraColors.muted, size: 40),
+                const SizedBox(height: 10),
+                const Text('No lyrics found for this song',
+                    style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 10),
+                OutlinedButton(
+                  onPressed: () => _retryLyrics(track),
+                  child: const Text('Retry'),
+                ),
+              ],
+            ),
+          );
+        }
+        return _LyricsPanel(
+          key: ValueKey<String>(
+            'fs-${track.id}-${result.source}-${result.durationSeconds}-'
+            '${result.synced?.length ?? 0}-${result.plain?.length ?? 0}',
+          ),
+          result: result,
+          player: player,
+          transparent: true,
+        );
+      },
     );
   }
 
@@ -455,24 +457,24 @@ class _PlayerScreenState extends State<PlayerScreen> {
           : GestureDetector(
               key: ValueKey<String>('artwork-${track.id}'),
               onTap: () => _toggleLyrics(track),
-              child: _coverImage(track, fallback),
+              child: _coverImage(track, fallback, size: 300, radius: 20),
             ),
     );
   }
 
-  Widget _coverImage(LibraryTrack track, Widget fallback) {
+  Widget _coverImage(LibraryTrack track, Widget fallback, {double? size, double radius = 20}) {
     // 1. Saved thumbnail file (downloaded YouTube cover art).
     final artworkPath = track.artworkPath;
     if (artworkPath != null && artworkPath.isNotEmpty && File(artworkPath).existsSync()) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(radius),
         child: Image.file(
           File(artworkPath),
-          width: 300,
-          height: 300,
+          width: size,
+          height: size,
           fit: BoxFit.cover,
           gaplessPlayback: true,
-          errorBuilder: (_, _, _) => _networkOrFallback(track, fallback),
+          errorBuilder: (_, _, _) => _networkOrFallback(track, fallback, size: size, radius: radius),
         ),
       );
     }
@@ -480,11 +482,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
     final thumbnailUrl = track.thumbnailUrl;
     if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(radius),
         child: Image.network(
           thumbnailUrl,
-          width: 300,
-          height: 300,
+          width: size,
+          height: size,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => fallback,
@@ -498,33 +500,82 @@ class _PlayerScreenState extends State<PlayerScreen> {
         final picture = snapshot.data?.picture;
         if (picture == null || picture.isEmpty) return fallback;
         return ClipRRect(
-          borderRadius: BorderRadius.circular(20),
+          borderRadius: BorderRadius.circular(radius),
           child: Image.memory(
             picture,
-            width: 300,
-            height: 300,
+            width: size,
+            height: size,
             fit: BoxFit.cover,
             gaplessPlayback: true,
-            errorBuilder: (_, _, _) => _networkOrFallback(track, fallback),
+            errorBuilder: (_, _, _) => _networkOrFallback(track, fallback, size: size, radius: radius),
           ),
         );
       },
     );
   }
 
-  Widget _networkOrFallback(LibraryTrack track, Widget fallback) {
+  Widget _networkOrFallback(LibraryTrack track, Widget fallback, {double? size, double radius = 20}) {
     final thumbnailUrl = track.thumbnailUrl;
     if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
       return ClipRRect(
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: BorderRadius.circular(radius),
         child: Image.network(
           thumbnailUrl,
-          width: 300,
-          height: 300,
+          width: size,
+          height: size,
           fit: BoxFit.cover,
           gaplessPlayback: true,
           errorBuilder: (_, _, _) => fallback,
         ),
+      );
+    }
+    return fallback;
+  }
+
+  /// Full-bleed artwork for the fullscreen lyrics background (no border radius).
+  Widget _coverImageFill(LibraryTrack track) {
+    final fallback = TrackArtwork(track: track, size: double.infinity, radius: 0);
+    final artworkPath = track.artworkPath;
+    if (artworkPath != null && artworkPath.isNotEmpty && File(artworkPath).existsSync()) {
+      return Image.file(
+        File(artworkPath),
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => _networkOrFallbackFill(track, fallback),
+      );
+    }
+    final thumbnailUrl = track.thumbnailUrl;
+    if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      return Image.network(
+        thumbnailUrl,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fallback,
+      );
+    }
+    return FutureBuilder<AudioTagInfo?>(
+      future: _artworkFuture,
+      builder: (context, snapshot) {
+        final picture = snapshot.data?.picture;
+        if (picture == null || picture.isEmpty) return fallback;
+        return Image.memory(
+          picture,
+          fit: BoxFit.cover,
+          gaplessPlayback: true,
+          errorBuilder: (_, _, _) => _networkOrFallbackFill(track, fallback),
+        );
+      },
+    );
+  }
+
+  Widget _networkOrFallbackFill(LibraryTrack track, Widget fallback) {
+    final thumbnailUrl = track.thumbnailUrl;
+    if (thumbnailUrl != null && thumbnailUrl.isNotEmpty) {
+      return Image.network(
+        thumbnailUrl,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        errorBuilder: (_, _, _) => fallback,
       );
     }
     return fallback;
@@ -787,10 +838,12 @@ class _LyricsPanel extends StatefulWidget {
     super.key,
     required this.result,
     required this.player,
+    this.transparent = false,
   });
 
   final LyricsResult result;
   final PlayerService player;
+  final bool transparent;
 
   @override
   State<_LyricsPanel> createState() => _LyricsPanelState();
@@ -832,20 +885,24 @@ class _LyricsPanelState extends State<_LyricsPanel> {
     }
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: SonoraColors.surface,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: SonoraColors.border),
-      ),
+      padding: widget.transparent ? EdgeInsets.zero : const EdgeInsets.all(16),
+      decoration: widget.transparent
+          ? null
+          : BoxDecoration(
+              color: SonoraColors.surface,
+              borderRadius: BorderRadius.circular(20),
+              border: Border.all(color: SonoraColors.border),
+            ),
       child: SingleChildScrollView(
         child: SelectableText(
           widget.result.plain ?? '',
-          style: const TextStyle(
-            color: SonoraColors.text,
-            fontSize: 15,
+          style: TextStyle(
+            color: widget.transparent ? Colors.white : SonoraColors.text,
+            fontSize: widget.transparent ? 20 : 15,
             height: 1.6,
+            fontWeight: widget.transparent ? FontWeight.w600 : FontWeight.w400,
           ),
+          textAlign: widget.transparent ? TextAlign.center : TextAlign.start,
         ),
       ),
     );
