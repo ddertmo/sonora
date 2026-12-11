@@ -11,6 +11,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 jobs:
   apk:
@@ -90,3 +91,20 @@ jobs:
           gh release upload "$TAG" Sonora-latest.apk app-release.apk.sha256 \
             --repo "$GITHUB_REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest
+
+      - name: Notify PR that APK is ready
+        if: success()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          PR=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
+            -H "Accept: application/vnd.github+json" --jq '.[0].number // empty' 2>/dev/null || true)
+          [ -n "$PR" ] || exit 0
+          {
+            echo "### ✅ APK is ready"
+            echo
+            echo "Download / install: https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-latest/Sonora-latest.apk"
+            echo
+            echo "_Built from this merge._"
+          } > /tmp/apk-ready.md
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file /tmp/apk-ready.md
