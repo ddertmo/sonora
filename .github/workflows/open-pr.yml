@@ -32,14 +32,17 @@ jobs:
             exit 0
           fi
 
+          BODY=$(printf '%s\n' \
+            'Automated changes from the private OpenCode console.' \
+            '' \
+            'Review the diff, then merge to build the APK.' \
+            '' \
+            "Branch: $BRANCH" \
+            'Merging pushes to main and starts the APK build.')
+
           gh pr create \
             --repo "$GITHUB_REPOSITORY" \
             --base main \
             --head "$BRANCH" \
             --title "OpenCode task: ${BRANCH#opencode/}" \
-            --body "Automated changes from the private OpenCode console.
-
-Review the diff, then merge to build the APK.
-
-- Branch: \`$BRANCH\`
-- Merge = push to \`main\` = APK build starts."
+            --body "$BODY"
