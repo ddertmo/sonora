@@ -104,7 +104,8 @@ jobs:
             exit 0
           fi
           git commit -m "chore: opencode task (${GITHUB_RUN_ID})"
-          git push
+          git pull --rebase origin main
+          git push origin HEAD:main
           echo "changed=true" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
 
