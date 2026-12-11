@@ -289,8 +289,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
                     children: <Widget>[
                       IconButton(
                         onPressed: () => _setFullscreen(false),
-                        icon: const Icon(Icons.keyboard_arrow_down_rounded, size: 30),
-                        tooltip: 'Close full screen',
+                        icon: const Icon(Icons.fullscreen_exit_rounded, size: 28),
+                        tooltip: 'Exit full screen',
                       ),
                       const Expanded(
                         child: Center(

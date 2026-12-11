@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:just_audio_background/just_audio_background.dart';
 
 import 'models.dart';
 
@@ -88,7 +89,7 @@ class PlayerService extends ChangeNotifier {
         ..addAll(playable);
       _currentIndex = startIndex;
       final sources = playable
-          .map((track) => AudioSource.file(track.filePath, tag: track))
+          .map((track) => AudioSource.file(track.filePath, tag: _mediaItem(track)))
           .toList(growable: false);
       await player.setAudioSources(
         sources,
@@ -108,6 +109,34 @@ class PlayerService extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  MediaItem _mediaItem(LibraryTrack track) {
+    final artUri = _artUri(track);
+    return MediaItem(
+      id: track.id,
+      album: 'Sonora',
+      title: track.title,
+      artist: track.artist,
+      duration: track.durationMs > 0 ? Duration(milliseconds: track.durationMs) : null,
+      artUri: artUri,
+    );
+  }
+
+  Uri? _artUri(LibraryTrack track) {
+    final artworkPath = track.artworkPath;
+    if (artworkPath != null && artworkPath.isNotEmpty) {
+      final file = File(artworkPath);
+      if (file.existsSync()) return Uri.file(file.path);
+    }
+    final thumbnail = track.thumbnailUrl;
+    if (thumbnail != null && thumbnail.isNotEmpty) {
+      final uri = Uri.tryParse(thumbnail);
+      if (uri != null && (uri.scheme == 'http' || uri.scheme == 'https')) {
+        return uri;
+      }
+    }
+    return null;
   }
 
   Future<void> togglePlayPause() async {
