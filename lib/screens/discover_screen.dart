@@ -213,7 +213,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       );
     }
     if (!_searched) {
-      return const ListView(
+      return ListView(
         children: <Widget>[
           EmptyState(
             icon: Icons.explore_outlined,
@@ -226,7 +226,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       );
     }
     if (_results.isEmpty) {
-      return const ListView(
+      return ListView(
         children: <Widget>[
           EmptyState(
             icon: Icons.search_off_rounded,
