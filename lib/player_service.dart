@@ -68,9 +68,7 @@ class PlayerService extends ChangeNotifier {
     }
 
     final requested = tracks[initialIndex.clamp(0, tracks.length - 1)];
-    final playable = tracks
-        .where((track) => File(track.filePath).existsSync())
-        .toList(growable: false);
+    final playable = tracks.where(_isPlayable).toList(growable: false);
     if (playable.isEmpty) {
       _error = 'These files are no longer on disk.';
       notifyListeners();
@@ -88,9 +86,7 @@ class PlayerService extends ChangeNotifier {
         ..clear()
         ..addAll(playable);
       _currentIndex = startIndex;
-      final sources = playable
-          .map((track) => AudioSource.file(track.filePath, tag: _mediaItem(track)))
-          .toList(growable: false);
+      final sources = playable.map(_audioSource).toList(growable: false);
       await player.setAudioSources(
         sources,
         initialIndex: startIndex,
@@ -109,6 +105,21 @@ class PlayerService extends ChangeNotifier {
       _loading = false;
       notifyListeners();
     }
+  }
+
+  /// Library files play from disk; online previews (Audius) carry a
+  /// transient [LibraryTrack.streamUrl] and play from the network.
+  bool _isPlayable(LibraryTrack track) {
+    if (track.streamUrl != null && track.streamUrl!.isNotEmpty) return true;
+    return File(track.filePath).existsSync();
+  }
+
+  AudioSource _audioSource(LibraryTrack track) {
+    final streamUrl = track.streamUrl;
+    if (streamUrl != null && streamUrl.isNotEmpty) {
+      return AudioSource.uri(Uri.parse(streamUrl), tag: _mediaItem(track));
+    }
+    return AudioSource.file(track.filePath, tag: _mediaItem(track));
   }
 
   MediaItem _mediaItem(LibraryTrack track) {

@@ -275,6 +275,7 @@ class LibraryTrack {
     this.contentUri,
     this.publicLocation = '',
     this.thumbnailUrl,
+    this.streamUrl,
   });
 
   final String id;
@@ -297,6 +298,11 @@ class LibraryTrack {
   /// YouTube thumbnail URL (cover art) for this track, if available.
   final String? thumbnailUrl;
 
+  /// Transient http(s) stream URL for online previews (Audius Discover).
+  /// Null for downloaded library files, which play from [filePath] instead.
+  /// Not restored by the library scan — online previews are not library items.
+  final String? streamUrl;
+
   String get durationLabel => formatDuration(durationMs);
   String get sizeLabel => formatBytes(sizeBytes);
 
@@ -313,6 +319,7 @@ class LibraryTrack {
     String? sourceUrl,
     String? publicLocation,
     String? thumbnailUrl,
+    String? streamUrl,
   }) {
     return LibraryTrack(
       id: id ?? this.id,
@@ -329,6 +336,7 @@ class LibraryTrack {
       contentUri: contentUri ?? this.contentUri,
       publicLocation: publicLocation ?? this.publicLocation,
       thumbnailUrl: thumbnailUrl ?? this.thumbnailUrl,
+      streamUrl: streamUrl ?? this.streamUrl,
     );
   }
 
@@ -347,6 +355,7 @@ class LibraryTrack {
         'contentUri': contentUri,
         'publicLocation': publicLocation,
         'thumbnailUrl': thumbnailUrl,
+        'streamUrl': streamUrl,
       };
 
   factory LibraryTrack.fromJson(Map<String, dynamic> json) {
@@ -365,6 +374,7 @@ class LibraryTrack {
       contentUri: _nullableString(json['contentUri']),
       publicLocation: _string(json['publicLocation']),
       thumbnailUrl: _nullableString(json['thumbnailUrl']),
+      streamUrl: _nullableString(json['streamUrl']),
     );
   }
 }

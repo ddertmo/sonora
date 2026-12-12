@@ -3,28 +3,41 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:yaml/yaml.dart';
 
 import 'audio_metadata_service.dart';
 import 'models.dart';
 
-/// One LRCLIB search result. `syncedLyrics` is an LRC document; `plainLyrics`
-/// is untimed text.
+/// One LRCLIB result. `syncedLyrics` is an LRC document; `plainLyrics`
+/// is untimed text; `lyricsFile` is LRCLIB's newer YAML format, which can
+/// carry word-level timings (`hasWordSync`).
 class LyricsCandidate {
   const LyricsCandidate({
     required this.trackName,
     required this.artistName,
+    this.albumName = '',
     this.durationSeconds = 0,
     this.syncedLyrics,
     this.plainLyrics,
+    this.lyricsFile,
+    this.hasWordSync = false,
+    this.instrumental = false,
   });
 
   final String trackName;
   final String artistName;
+  final String albumName;
   final int durationSeconds;
   final String? syncedLyrics;
   final String? plainLyrics;
+  final String? lyricsFile;
+  final bool hasWordSync;
+  final bool instrumental;
 
-  bool get hasSynced => syncedLyrics?.trim().isNotEmpty ?? false;
+  /// A Lyricsfile is timed by definition, so it counts as synced.
+  bool get hasSynced =>
+      (syncedLyrics?.trim().isNotEmpty ?? false) ||
+      (lyricsFile?.trim().isNotEmpty ?? false);
   bool get hasPlain => plainLyrics?.trim().isNotEmpty ?? false;
 
   factory LyricsCandidate.fromJson(Map<String, dynamic> json) {
@@ -32,11 +45,15 @@ class LyricsCandidate {
     return LyricsCandidate(
       trackName: json['trackName']?.toString() ?? '',
       artistName: json['artistName']?.toString() ?? '',
+      albumName: json['albumName']?.toString() ?? '',
       durationSeconds: duration is num
           ? duration.round()
           : int.tryParse(duration?.toString() ?? '') ?? 0,
       syncedLyrics: _nonEmpty(json['syncedLyrics']),
       plainLyrics: _nonEmpty(json['plainLyrics']),
+      lyricsFile: _nonEmpty(json['lyricsfile']),
+      hasWordSync: json['hasWordSync'] == true,
+      instrumental: json['instrumental'] == true,
     );
   }
 }
@@ -48,7 +65,9 @@ class LyricsResult {
     this.plain,
     this.candidateTitle,
     this.candidateArtist,
+    this.candidateAlbum,
     this.durationSeconds = 0,
+    this.wordSync = false,
   });
 
   final String source;
@@ -56,7 +75,11 @@ class LyricsResult {
   final String? plain;
   final String? candidateTitle;
   final String? candidateArtist;
+  final String? candidateAlbum;
   final int durationSeconds;
+
+  /// True when [synced] carries word-level `<mm:ss.cc>` tags (Lyricsfile).
+  final bool wordSync;
 
   bool get isSynced => synced?.trim().isNotEmpty ?? false;
   bool get hasLyrics => isSynced || (plain?.trim().isNotEmpty ?? false);
@@ -67,7 +90,9 @@ class LyricsResult {
         'plain': plain,
         'candidateTitle': candidateTitle,
         'candidateArtist': candidateArtist,
+        'candidateAlbum': candidateAlbum,
         'durationSeconds': durationSeconds,
+        'wordSync': wordSync,
         'cachedAt': DateTime.now().toIso8601String(),
       };
 
@@ -78,6 +103,8 @@ class LyricsResult {
       plain: _nonEmpty(json['plain']),
       candidateTitle: _nonEmpty(json['candidateTitle']),
       candidateArtist: _nonEmpty(json['candidateArtist']),
+      candidateAlbum: _nonEmpty(json['candidateAlbum']),
+      wordSync: json['wordSync'] == true,
       durationSeconds: json['durationSeconds'] is num
           ? (json['durationSeconds'] as num).round()
           : 0,
@@ -90,10 +117,47 @@ String? _nonEmpty(Object? value) {
   return text == null || text.isEmpty ? null : text;
 }
 
-/// Lowercases and strips bracketed suffixes so "Song (Remastered)" and
+const Map<String, String> _latinFold = <String, String>{
+  'à': 'a', 'á': 'a', 'â': 'a', 'ã': 'a', 'ä': 'a', 'å': 'a', 'ā': 'a',
+  'ă': 'a', 'ą': 'a', 'ǎ': 'a', 'ȁ': 'a', 'ȃ': 'a', 'ạ': 'a', 'ả': 'a',
+  'ấ': 'a', 'ầ': 'a', 'ẩ': 'a', 'ẫ': 'a', 'ậ': 'a', 'ắ': 'a', 'ằ': 'a',
+  'ẳ': 'a', 'ẵ': 'a', 'ặ': 'a', 'æ': 'ae',
+  'ç': 'c', 'ć': 'c', 'ĉ': 'c', 'ċ': 'c', 'č': 'c',
+  'ď': 'd', 'đ': 'd', 'ð': 'd',
+  'è': 'e', 'é': 'e', 'ê': 'e', 'ë': 'e', 'ē': 'e', 'ĕ': 'e', 'ė': 'e',
+  'ę': 'e', 'ě': 'e', 'ȅ': 'e', 'ȇ': 'e', 'ẹ': 'e', 'ẻ': 'e', 'ẽ': 'e',
+  'ế': 'e', 'ề': 'e', 'ể': 'e', 'ễ': 'e', 'ệ': 'e',
+  'ĝ': 'g', 'ğ': 'g', 'ġ': 'g', 'ģ': 'g',
+  'ĥ': 'h', 'ħ': 'h',
+  'ì': 'i', 'í': 'i', 'î': 'i', 'ï': 'i', 'ĩ': 'i', 'ī': 'i', 'ĭ': 'i',
+  'į': 'i', 'ı': 'i', 'ỉ': 'i', 'ị': 'i',
+  'ĵ': 'j', 'ķ': 'k',
+  'ĺ': 'l', 'ļ': 'l', 'ľ': 'l', 'ŀ': 'l', 'ł': 'l',
+  'ñ': 'n', 'ń': 'n', 'ņ': 'n', 'ň': 'n',
+  'ò': 'o', 'ó': 'o', 'ô': 'o', 'õ': 'o', 'ö': 'o', 'ø': 'o', 'ō': 'o',
+  'ŏ': 'o', 'ő': 'o', 'ǒ': 'o', 'ȍ': 'o', 'ȏ': 'o', 'ọ': 'o', 'ỏ': 'o',
+  'ố': 'o', 'ồ': 'o', 'ổ': 'o', 'ỗ': 'o', 'ộ': 'o', 'ớ': 'o', 'ờ': 'o',
+  'ở': 'o', 'ỡ': 'o', 'ợ': 'o', 'ơ': 'o', 'œ': 'oe',
+  'ŕ': 'r', 'ŗ': 'r', 'ř': 'r',
+  'ś': 's', 'ŝ': 's', 'ş': 's', 'š': 's', 'ș': 's', 'ß': 'ss',
+  'ţ': 't', 'ť': 't', 'ŧ': 't', 'ț': 't', 'þ': 'th',
+  'ù': 'u', 'ú': 'u', 'û': 'u', 'ü': 'u', 'ũ': 'u', 'ū': 'u', 'ŭ': 'u',
+  'ů': 'u', 'ű': 'u', 'ų': 'u', 'ǔ': 'u', 'ȕ': 'u', 'ȗ': 'u', 'ụ': 'u',
+  'ủ': 'u', 'ứ': 'u', 'ừ': 'u', 'ử': 'u', 'ữ': 'u', 'ự': 'u', 'ư': 'u',
+  'ý': 'y', 'ÿ': 'y', 'ŷ': 'y',
+  'ź': 'z', 'ż': 'z', 'ž': 'z',
+};
+
+String _foldLatin(String text) => text
+    .split('')
+    .map((char) => _latinFold[char] ?? char)
+    .join();
+
+/// Lowercases, folds accented Latin letters (so "Beyoncé" matches
+/// "Beyonce"), and strips bracketed suffixes so "Song (Remastered)" and
 /// "Song [Official Video]" both normalize to "song".
 String normalizeLyricText(String value) {
-  var text = value.toLowerCase();
+  var text = _foldLatin(value.toLowerCase());
   text = text.replaceAll(RegExp(r'\([^)]*\)|\[[^\]]*\]'), ' ');
   text = text.replaceAll(RegExp(r'&'), ' and ');
   text = text.replaceAll(RegExp(r'[^a-z0-9]+'), ' ');
@@ -155,7 +219,11 @@ LyricsQuery lyricsSearchQuery(String title, String artist) {
 /// A synced LRC always outranks plain text. Titles must match (exact or one
 /// containing the other), and a known duration more than five seconds away is
 /// rejected so live/remix versions do not win by title alone.
-int? scoreLyricsCandidate(LyricsCandidate candidate, LibraryTrack track) {
+int? scoreLyricsCandidate(
+  LyricsCandidate candidate,
+  LibraryTrack track, {
+  String? trackAlbum,
+}) {
   if (!candidate.hasSynced && !candidate.hasPlain) return null;
 
   final candidateTitle = normalizeLyricText(candidate.trackName);
@@ -190,19 +258,31 @@ int? scoreLyricsCandidate(LyricsCandidate candidate, LibraryTrack track) {
     score += (60 - diff * 12).round().clamp(0, 60).toInt();
   }
 
+  // Same album is a strong tie-breaker (NickBar uses the same rule).
+  final album = trackAlbum?.trim() ?? '';
+  if (album.isNotEmpty && candidate.albumName.trim().isNotEmpty) {
+    if (normalizeLyricText(candidate.albumName) ==
+        normalizeLyricText(album)) {
+      score += 120;
+    }
+  }
+
   if (candidate.hasSynced) score += 1000;
+  if (candidate.hasWordSync) score += 250;
   return score;
 }
 
 LyricsCandidate? bestLyricsCandidate(
   List<LyricsCandidate> candidates,
-  LibraryTrack track,
-) {
+  LibraryTrack track, {
+  String? trackAlbum,
+}) {
   LyricsCandidate? best;
   var bestScore = -1;
   var bestDiff = double.infinity;
   for (final candidate in candidates) {
-    final score = scoreLyricsCandidate(candidate, track);
+    final score =
+        scoreLyricsCandidate(candidate, track, trackAlbum: trackAlbum);
     if (score == null || score < bestScore) continue;
     final diff = track.durationMs > 0 && candidate.durationSeconds > 0
         ? (track.durationMs / 1000 - candidate.durationSeconds).abs()
@@ -217,6 +297,104 @@ LyricsCandidate? bestLyricsCandidate(
 
 bool looksLikeLrc(String value) =>
     RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]').hasMatch(value);
+
+int? _msValue(Object? value) {
+  if (value is num) return value.round();
+  return int.tryParse(value?.toString() ?? '');
+}
+
+String _lrcStamp(int milliseconds) {
+  final clamped = milliseconds < 0 ? 0 : milliseconds;
+  final minutes = (clamped ~/ 60000).toString().padLeft(2, '0');
+  final seconds = ((clamped % 60000) ~/ 1000).toString().padLeft(2, '0');
+  final centis = ((clamped % 1000) ~/ 10).toString().padLeft(2, '0');
+  return '$minutes:$seconds.$centis';
+}
+
+/// Converts an LRCLIB Lyricsfile (YAML) into enhanced LRC text, keeping
+/// word-level timings as `<mm:ss.cc>` tags when the per-word text joins
+/// back to the line text (otherwise the line is emitted plain, like
+/// NickBar). Returns null when the document has no usable lines.
+String? lyricsFileToLrc(String raw) {
+  try {
+    final document = loadYaml(raw);
+    if (document is! Map) return null;
+    final lines = document['lines'];
+    if (lines is! List) return null;
+    final buffer = StringBuffer();
+    for (final item in lines) {
+      if (item is! Map) continue;
+      final startMs = _msValue(item['start_ms']);
+      final text = item['text']?.toString() ?? '';
+      if (startMs == null || text.trim().isEmpty) continue;
+      final words = item['words'];
+      var wroteWords = false;
+      if (words is List && words.isNotEmpty) {
+        final parts = <(int, String)>[];
+        for (final word in words) {
+          if (word is! Map) continue;
+          final wordStart = _msValue(word['start_ms']);
+          final wordText = word['text']?.toString() ?? '';
+          if (wordStart == null || wordText.isEmpty) continue;
+          parts.add((wordStart, wordText));
+        }
+        final joined = parts.map((part) => part.$2).join();
+        if (parts.isNotEmpty && joined.trim() == text.trim()) {
+          buffer.write('[${_lrcStamp(startMs)}]');
+          for (final part in parts) {
+            buffer.write('<${_lrcStamp(part.$1)}>${part.$2}');
+          }
+          wroteWords = true;
+        }
+      }
+      if (!wroteWords) {
+        buffer.write('[${_lrcStamp(startMs)}]$text');
+      }
+      buffer.writeln();
+    }
+    final result = buffer.toString().trim();
+    return result.isEmpty ? null : result;
+  } catch (_) {
+    return null;
+  }
+}
+
+/// Builds the user-facing [LyricsResult] for a candidate, preferring a
+/// Lyricsfile conversion over legacy synced LRC, then plain text.
+LyricsResult? lyricsResultFromCandidate(LyricsCandidate candidate) {
+  final fromFile = candidate.lyricsFile != null
+      ? lyricsFileToLrc(candidate.lyricsFile!)
+      : null;
+  final synced = fromFile ?? candidate.syncedLyrics;
+  String? plain = candidate.plainLyrics;
+  if (plain == null && fromFile != null) {
+    plain = fromFile
+        .split('\n')
+        .map(
+          (line) => line
+              .replaceAll(RegExp(r'\[\d+:\d{2}[.:]\d+\]'), '')
+              .replaceAll(RegExp(r'<\d+:\d{2}[.:]\d+>'), '')
+              .trim(),
+        )
+        .join('\n')
+        .trim();
+    if (plain.isEmpty) plain = null;
+  }
+  if ((synced?.trim().isEmpty ?? true) && (plain?.isEmpty ?? true)) {
+    return null;
+  }
+  return LyricsResult(
+    source: 'lrclib',
+    synced: synced,
+    plain: plain,
+    candidateTitle: candidate.trackName.isEmpty ? null : candidate.trackName,
+    candidateArtist:
+        candidate.artistName.isEmpty ? null : candidate.artistName,
+    candidateAlbum: candidate.albumName.isEmpty ? null : candidate.albumName,
+    durationSeconds: candidate.durationSeconds,
+    wordSync: candidate.hasWordSync || (fromFile?.contains('<') ?? false),
+  );
+}
 
 /// Lyrics lookup with embedded-tag priority, an on-disk cache and LRCLIB
 /// fallback. All failures degrade to null so playback never blocks.
@@ -236,7 +414,7 @@ class LyricsService {
 
   /// Bumped when the search strategy changes so stale "not found" entries
   /// written by an older strategy are ignored while cached lyrics are kept.
-  static const int queryVersion = 2;
+  static const int queryVersion = 3;
 
   final AudioMetadataService _audioMetadata;
   final Future<Directory> Function() _documentsDirectory;
@@ -262,52 +440,101 @@ class LyricsService {
       final cached = _readCache(cacheFile);
       if (cached.result != null) return cached.result;
       if (cached.freshNegative) {
-        // A cached "not found" must never hide lyrics embedded in the file.
-        final embeddedNegative = _readEmbedded(track);
+        // A cached "not found" must never hide lyrics embedded in the file
+        // or sitting next to it as a sidecar.
+        final embeddedNegative = _embeddedResult(_readTags(track));
         if (embeddedNegative != null) {
           await _writeCache(cacheFile, embeddedNegative);
           return embeddedNegative;
+        }
+        final sidecarNegative = _readSidecar(track);
+        if (sidecarNegative != null) {
+          await _writeCache(cacheFile, sidecarNegative);
+          return sidecarNegative;
         }
         return null;
       }
     }
 
-    final embedded = _readEmbedded(track);
+    final tags = _readTags(track);
+    final embedded = _embeddedResult(tags);
     if (embedded != null) {
       await _writeCache(cacheFile, embedded);
       return embedded;
     }
 
+    final sidecar = _readSidecar(track);
+    if (sidecar != null) {
+      await _writeCache(cacheFile, sidecar);
+      return sidecar;
+    }
+
     if (!allowNetwork) return null;
 
-    final lookup = await _fetchFromLrclib(track);
+    final lookup = await _fetchFromLrclib(track, album: tags?.album);
     // Only a definitive "not found" is cached: a timeout or network error must
     // not poison the cache for a week and hide the lyrics later.
     if (lookup.reachable) await _writeCache(cacheFile, lookup.result);
     return lookup.result;
   }
 
-  LyricsResult? _readEmbedded(LibraryTrack track) {
+  AudioTagInfo? _readTags(LibraryTrack track) {
     try {
       final file = File(track.filePath);
       if (!file.existsSync()) return null;
-      final lyrics = _audioMetadata.read(file, getImage: false)?.lyrics?.trim();
-      if (lyrics == null || lyrics.isEmpty) return null;
-      return LyricsResult(
-        source: 'embedded',
-        synced: looksLikeLrc(lyrics) ? lyrics : null,
-        plain: looksLikeLrc(lyrics) ? null : lyrics,
-      );
+      return _audioMetadata.read(file, getImage: false);
     } catch (_) {
       return null;
     }
   }
 
-  /// Searches LRCLIB with the cleaned title/artist first, then falls back to
-  /// the free-text endpoint once when the structured search reached the
-  /// server but nothing matched. [reachable] says whether a null result is a
+  LyricsResult? _embeddedResult(AudioTagInfo? tags) {
+    final lyrics = tags?.lyrics?.trim();
+    if (lyrics == null || lyrics.isEmpty) return null;
+    return LyricsResult(
+      source: 'embedded',
+      synced: looksLikeLrc(lyrics) ? lyrics : null,
+      plain: looksLikeLrc(lyrics) ? null : lyrics,
+    );
+  }
+
+  /// Same-folder lyrics file (`<song>.lrc` / `<song>.txt` next to the audio),
+  /// the convention NickBar and most desktop players use.
+  LyricsResult? _readSidecar(LibraryTrack track) {
+    try {
+      final file = File(track.filePath);
+      final name = file.uri.pathSegments.isEmpty
+          ? ''
+          : file.uri.pathSegments.last;
+      final dot = name.lastIndexOf('.');
+      final base = dot > 0 ? name.substring(0, dot) : name;
+      if (base.isEmpty) return null;
+      for (final extension in const <String>['lrc', 'txt']) {
+        final candidate = File('${file.parent.path}/$base.$extension');
+        if (!candidate.existsSync()) continue;
+        final text = candidate.readAsStringSync().trim();
+        if (text.isEmpty) continue;
+        return LyricsResult(
+          source: 'sidecar',
+          synced: looksLikeLrc(text) ? text : null,
+          plain: looksLikeLrc(text) ? null : text,
+        );
+      }
+      return null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Tries LRCLIB in order: exact `/api/get` (cleaned title/artist + album
+  /// + duration, like NickBar), then the structured search, then the
+  /// free-text endpoint once when the structured search reached the server
+  /// but nothing matched. [reachable] says whether a null result is a
   /// definitive "not found" (safe to cache) or a failed lookup.
-  Future<_LrclibLookup> _fetchFromLrclib(LibraryTrack track) async {
+  Future<_LrclibLookup> _fetchFromLrclib(
+    LibraryTrack track, {
+    String? album,
+  }) async {
     final query = lyricsSearchQuery(track.title, track.artist);
     if (query.title.isEmpty) {
       return const _LrclibLookup(null, reachable: false);
@@ -318,70 +545,118 @@ class LyricsService {
       title: query.title,
       artist: query.artist.isEmpty ? track.artist : query.artist,
     );
+
+    final exact = await _fetchExact(scoringTrack, album: album);
+    if (exact.result != null) return exact;
+
     final primaryParams = <String, String>{'track_name': query.title};
     if (query.artist.isNotEmpty) primaryParams['artist_name'] = query.artist;
-    final primary = await _searchLrclib(scoringTrack, primaryParams);
+    final primary =
+        await _searchLrclib(scoringTrack, primaryParams, album: album);
     if (!primary.reachable || primary.result != null) return primary;
 
     // The structured search reached LRCLIB but no candidate matched; try the
     // free-text endpoint once before giving up.
     final freeText = '${query.title} ${query.artist}'.trim();
     if (freeText.isEmpty) return primary;
-    final fallback = await _searchLrclib(scoringTrack, <String, String>{
-      'q': freeText,
-    });
+    final fallback = await _searchLrclib(
+      scoringTrack,
+      <String, String>{'q': freeText},
+      album: album,
+    );
     return fallback.reachable ? fallback : primary;
+  }
+
+  Future<_LrclibLookup> _fetchExact(
+    LibraryTrack scoringTrack, {
+    String? album,
+  }) async {
+    final artist = normalizeLyricText(scoringTrack.artist);
+    if (scoringTrack.title.trim().isEmpty ||
+        artist.isEmpty ||
+        artist == 'unknown artist') {
+      return const _LrclibLookup(null, reachable: false);
+    }
+    final params = <String, String>{
+      'track_name': scoringTrack.title,
+      'artist_name': scoringTrack.artist,
+      if (album != null && album.trim().isNotEmpty)
+        'album_name': album.trim(),
+      if (scoringTrack.durationMs > 0)
+        'duration': (scoringTrack.durationMs / 1000).round().toString(),
+    };
+    final (decoded, reachable) =
+        await _getJson(Uri.https('lrclib.net', '/api/get', params));
+    if (!reachable) return const _LrclibLookup(null, reachable: false);
+    if (decoded is! Map) {
+      return const _LrclibLookup(null, reachable: true);
+    }
+    final candidate =
+        LyricsCandidate.fromJson(Map<String, dynamic>.from(decoded));
+    if (scoreLyricsCandidate(
+          candidate,
+          scoringTrack,
+          trackAlbum: album,
+        ) ==
+        null) {
+      return const _LrclibLookup(null, reachable: true);
+    }
+    return _LrclibLookup(
+      lyricsResultFromCandidate(candidate),
+      reachable: true,
+    );
   }
 
   Future<_LrclibLookup> _searchLrclib(
     LibraryTrack scoringTrack,
-    Map<String, String> params,
-  ) async {
-    final client = _httpClientFactory();
-    try {
-      final uri = Uri.https('lrclib.net', '/api/search', params);
-      final request = await client.getUrl(uri).timeout(networkTimeout);
-      request.headers.set(HttpHeaders.userAgentHeader, 'Sonora/1.0.0');
-      final response = await request.close().timeout(networkTimeout);
-      if (response.statusCode != HttpStatus.ok) {
-        return const _LrclibLookup(null, reachable: false);
-      }
-      final body =
-          await response.transform(utf8.decoder).join().timeout(networkTimeout);
-      final decoded = jsonDecode(body);
-      if (decoded is! List) {
-        return const _LrclibLookup(null, reachable: false);
-      }
+    Map<String, String> params, {
+    String? album,
+  }) async {
+    final (decoded, reachable) =
+        await _getJson(Uri.https('lrclib.net', '/api/search', params));
+    if (!reachable) return const _LrclibLookup(null, reachable: false);
+    if (decoded is! List) {
+      return const _LrclibLookup(null, reachable: false);
+    }
 
-      final candidates = <LyricsCandidate>[];
-      for (final item in decoded) {
-        if (item is Map) {
-          try {
-            candidates.add(
-              LyricsCandidate.fromJson(Map<String, dynamic>.from(item)),
-            );
-          } catch (_) {
-            // Ignore malformed entries.
-          }
+    final candidates = <LyricsCandidate>[];
+    for (final item in decoded) {
+      if (item is Map) {
+        try {
+          candidates.add(
+            LyricsCandidate.fromJson(Map<String, dynamic>.from(item)),
+          );
+        } catch (_) {
+          // Ignore malformed entries.
         }
       }
-      final best = bestLyricsCandidate(candidates, scoringTrack);
-      if (best == null) return const _LrclibLookup(null, reachable: true);
-      return _LrclibLookup(
-        LyricsResult(
-          source: 'lrclib',
-          synced: best.hasSynced ? best.syncedLyrics : null,
-          plain: best.hasSynced
-              ? (best.hasPlain ? best.plainLyrics : null)
-              : best.plainLyrics,
-          candidateTitle: best.trackName,
-          candidateArtist: best.artistName,
-          durationSeconds: best.durationSeconds,
-        ),
-        reachable: true,
-      );
+    }
+    final best =
+        bestLyricsCandidate(candidates, scoringTrack, trackAlbum: album);
+    if (best == null) return const _LrclibLookup(null, reachable: true);
+    return _LrclibLookup(
+      lyricsResultFromCandidate(best),
+      reachable: true,
+    );
+  }
+
+  /// GETs JSON from LRCLIB. The bool says whether a null result is a
+  /// definitive answer (200 with a body, or 404) rather than a failed
+  /// lookup, matching [_LrclibLookup.reachable].
+  Future<(Object?, bool)> _getJson(Uri uri) async {
+    final client = _httpClientFactory();
+    try {
+      final request = await client.getUrl(uri).timeout(networkTimeout);
+      request.headers.set(HttpHeaders.userAgentHeader, 'Sonora/1.0.0');
+      request.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      final response = await request.close().timeout(networkTimeout);
+      if (response.statusCode == HttpStatus.notFound) return (null, true);
+      if (response.statusCode != HttpStatus.ok) return (null, false);
+      final body =
+          await response.transform(utf8.decoder).join().timeout(networkTimeout);
+      return (jsonDecode(body), true);
     } catch (_) {
-      return const _LrclibLookup(null, reachable: false);
+      return (null, false);
     } finally {
       client.close(force: true);
     }

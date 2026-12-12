@@ -7,6 +7,7 @@ import '../app_scope.dart';
 import '../job_manager.dart';
 import '../models.dart';
 import '../screens/converter_screen.dart';
+import '../screens/discover_screen.dart';
 import '../screens/downloader_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/library_screen.dart';
@@ -165,10 +166,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
                 index: _index,
                 children: <Widget>[
                   HomeScreen(
-                    onOpenConverter: () => _select(2),
-                    onOpenLibrary: () => _select(3),
+                    onOpenConverter: () => _select(3),
+                    onOpenLibrary: () => _select(4),
                   ),
                   const DownloaderScreen(),
+                  const DiscoverScreen(),
                   const ConverterScreen(),
                   const LibraryScreen(),
                   const SettingsScreen(),
@@ -200,6 +202,11 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
               icon: Icon(Icons.download_outlined),
               selectedIcon: Icon(Icons.download_rounded),
               label: 'Download',
+            ),
+            NavigationDestination(
+              icon: Icon(Icons.explore_outlined),
+              selectedIcon: Icon(Icons.explore_rounded),
+              label: 'Discover',
             ),
             NavigationDestination(
               icon: Icon(Icons.swap_horiz_rounded),

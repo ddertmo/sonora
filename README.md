@@ -8,9 +8,10 @@ SONORA is a Flutter Android app for downloading and converting audio/video with 
 
 - **Home** — quick entry point, with Fetch disabled while another job runs.
 - **Downloader** — paste a link, confirm the song name/artist, and download media using `yt-dlp` (via the `sonora/ytdlp` channel integration).
+- **Discover** — search public [Audius](https://audius.co) tracks, stream a preview in the player, or download publicly downloadable tracks into the library.
 - **Converter** — convert local media with FFmpegKit, prefilled with a clean or embedded title/artist.
 - **Library** — browse, play, share, rename (file + tags), inspect file info, and delete saved items.
-- **Player** — full-screen artwork, seek, shuffle/repeat, Up next queue, and synced or plain lyrics (embedded tags first, then LRCLIB).
+- **Player** — full-screen artwork, seek, shuffle/repeat, Up next queue, and synced or plain lyrics (embedded tags, a same-folder `.lrc`/`.txt` sidecar, then LRCLIB — exact `/api/get` match first, scored search fallback, with word-sync Lyricsfile support).
 - **Jobs** — a single FIFO queue shared by Downloader and Converter, shown in a global progress bar and an Android foreground notification.
 - **Settings** — app preferences and configuration.
 - **Storage** — choose where the extra public copy goes: Phone Music (`Music/Sonora`, default), Downloads (`Download/Sonora`), the Sonora library only, or any folder you pick with the system folder picker.
@@ -64,6 +65,7 @@ flutter build apk --release
 - [`path_provider`](https://pub.dev/packages/path_provider) — BSD
 - [`shared_preferences`](https://pub.dev/packages/shared_preferences) — BSD
 - [`permission_handler`](https://pub.dev/packages/permission_handler) — MIT
+- [`yaml`](https://pub.dev/packages/yaml) — BSD (parsing LRCLIB Lyricsfiles)
 
 > Dependency licenses are as reported by their upstream projects; verify when updating dependencies.
 
