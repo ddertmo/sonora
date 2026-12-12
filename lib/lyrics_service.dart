@@ -100,6 +100,56 @@ String normalizeLyricText(String value) {
   return text.trim().replaceAll(RegExp(r'\s+'), ' ');
 }
 
+/// The title/artist pair actually sent to a lyrics provider after cleaning.
+class LyricsQuery {
+  const LyricsQuery({required this.title, required this.artist});
+
+  final String title;
+  final String artist;
+}
+
+/// Strips the decorations YouTube puts in video titles, for example
+/// "Zak Azoury - Temptress [OFFICIAL LYRIC VIDEO]" -> "Zak Azoury - Temptress".
+/// Returns the original value when nothing usable is left.
+String cleanLyricsTitle(String title) {
+  final raw = title.trim();
+  var text = raw.replaceAll(RegExp(r'[\(\[\{][^\)\]\}]*[\)\]\}]'), ' ');
+  text = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  text = text.replaceAll(RegExp(r'^[-–—\s]+|[-–—\s]+$'), '').trim();
+  return text.isEmpty ? raw : text;
+}
+
+/// Strips channel suffixes such as "- Topic" (YouTube auto-generated artists)
+/// and "VEVO" from an artist name.
+String cleanLyricsArtist(String artist) {
+  final raw = artist.trim();
+  var text = raw.replaceAll(
+    RegExp(r'\s*-\s*topic\s*$', caseSensitive: false),
+    '',
+  );
+  text = text.replaceAll(RegExp(r'\s+vevo\s*$', caseSensitive: false), '');
+  text = text.trim();
+  return text.isEmpty ? raw : text;
+}
+
+/// Title/artist pair to search with: cleaned of YouTube noise, and split so an
+/// "Artist - Song" title searches with just the song name when the leading
+/// half matches the artist. Cleaning never yields an empty title.
+LyricsQuery lyricsSearchQuery(String title, String artist) {
+  final cleanedArtist = cleanLyricsArtist(artist);
+  var searchTitle = cleanLyricsTitle(title);
+  final separator = searchTitle.indexOf(' - ');
+  if (separator > 0 && cleanedArtist.isNotEmpty) {
+    final head = searchTitle.substring(0, separator).trim();
+    if (normalizeLyricText(head) == normalizeLyricText(cleanedArtist)) {
+      final tail = searchTitle.substring(separator + 3).trim();
+      if (tail.isNotEmpty) searchTitle = tail;
+    }
+  }
+  if (searchTitle.isEmpty) searchTitle = title.trim();
+  return LyricsQuery(title: searchTitle, artist: cleanedArtist);
+}
+
 /// Scores a candidate for [track]; returns null when it must be rejected.
 ///
 /// A synced LRC always outranks plain text. Titles must match (exact or one
@@ -184,6 +234,10 @@ class LyricsService {
   static const Duration networkTimeout = Duration(seconds: 8);
   static const Duration negativeCacheLifetime = Duration(days: 7);
 
+  /// Bumped when the search strategy changes so stale "not found" entries
+  /// written by an older strategy are ignored while cached lyrics are kept.
+  static const int queryVersion = 2;
+
   final AudioMetadataService _audioMetadata;
   final Future<Directory> Function() _documentsDirectory;
   final HttpClient Function() _httpClientFactory;
@@ -206,8 +260,16 @@ class LyricsService {
 
     if (!forceRefresh && cacheFile != null) {
       final cached = _readCache(cacheFile);
-      if (cached.freshNegative) return null;
       if (cached.result != null) return cached.result;
+      if (cached.freshNegative) {
+        // A cached "not found" must never hide lyrics embedded in the file.
+        final embeddedNegative = _readEmbedded(track);
+        if (embeddedNegative != null) {
+          await _writeCache(cacheFile, embeddedNegative);
+          return embeddedNegative;
+        }
+        return null;
+      }
     }
 
     final embedded = _readEmbedded(track);
@@ -218,9 +280,11 @@ class LyricsService {
 
     if (!allowNetwork) return null;
 
-    final remote = await _fetchFromLrclib(track);
-    await _writeCache(cacheFile, remote);
-    return remote;
+    final lookup = await _fetchFromLrclib(track);
+    // Only a definitive "not found" is cached: a timeout or network error must
+    // not poison the cache for a week and hide the lyrics later.
+    if (lookup.reachable) await _writeCache(cacheFile, lookup.result);
+    return lookup.result;
   }
 
   LyricsResult? _readEmbedded(LibraryTrack track) {
@@ -239,21 +303,55 @@ class LyricsService {
     }
   }
 
-  Future<LyricsResult?> _fetchFromLrclib(LibraryTrack track) async {
+  /// Searches LRCLIB with the cleaned title/artist first, then falls back to
+  /// the free-text endpoint once when the structured search reached the
+  /// server but nothing matched. [reachable] says whether a null result is a
+  /// definitive "not found" (safe to cache) or a failed lookup.
+  Future<_LrclibLookup> _fetchFromLrclib(LibraryTrack track) async {
+    final query = lyricsSearchQuery(track.title, track.artist);
+    if (query.title.isEmpty) {
+      return const _LrclibLookup(null, reachable: false);
+    }
+    // Score against the cleaned names too, so a good match is not rejected
+    // just because the video title carried "[OFFICIAL LYRIC VIDEO]".
+    final scoringTrack = track.copyWith(
+      title: query.title,
+      artist: query.artist.isEmpty ? track.artist : query.artist,
+    );
+    final primaryParams = <String, String>{'track_name': query.title};
+    if (query.artist.isNotEmpty) primaryParams['artist_name'] = query.artist;
+    final primary = await _searchLrclib(scoringTrack, primaryParams);
+    if (!primary.reachable || primary.result != null) return primary;
+
+    // The structured search reached LRCLIB but no candidate matched; try the
+    // free-text endpoint once before giving up.
+    final freeText = '${query.title} ${query.artist}'.trim();
+    if (freeText.isEmpty) return primary;
+    final fallback = await _searchLrclib(scoringTrack, <String, String>{
+      'q': freeText,
+    });
+    return fallback.reachable ? fallback : primary;
+  }
+
+  Future<_LrclibLookup> _searchLrclib(
+    LibraryTrack scoringTrack,
+    Map<String, String> params,
+  ) async {
     final client = _httpClientFactory();
     try {
-      final uri = Uri.https('lrclib.net', '/api/search', <String, String>{
-        'track_name': track.title,
-        'artist_name': track.artist,
-      });
+      final uri = Uri.https('lrclib.net', '/api/search', params);
       final request = await client.getUrl(uri).timeout(networkTimeout);
       request.headers.set(HttpHeaders.userAgentHeader, 'Sonora/1.0.0');
       final response = await request.close().timeout(networkTimeout);
-      if (response.statusCode != HttpStatus.ok) return null;
+      if (response.statusCode != HttpStatus.ok) {
+        return const _LrclibLookup(null, reachable: false);
+      }
       final body =
           await response.transform(utf8.decoder).join().timeout(networkTimeout);
       final decoded = jsonDecode(body);
-      if (decoded is! List) return null;
+      if (decoded is! List) {
+        return const _LrclibLookup(null, reachable: false);
+      }
 
       final candidates = <LyricsCandidate>[];
       for (final item in decoded) {
@@ -267,20 +365,23 @@ class LyricsService {
           }
         }
       }
-      final best = bestLyricsCandidate(candidates, track);
-      if (best == null) return null;
-      return LyricsResult(
-        source: 'lrclib',
-        synced: best.hasSynced ? best.syncedLyrics : null,
-        plain: best.hasSynced
-            ? (best.hasPlain ? best.plainLyrics : null)
-            : best.plainLyrics,
-        candidateTitle: best.trackName,
-        candidateArtist: best.artistName,
-        durationSeconds: best.durationSeconds,
+      final best = bestLyricsCandidate(candidates, scoringTrack);
+      if (best == null) return const _LrclibLookup(null, reachable: true);
+      return _LrclibLookup(
+        LyricsResult(
+          source: 'lrclib',
+          synced: best.hasSynced ? best.syncedLyrics : null,
+          plain: best.hasSynced
+              ? (best.hasPlain ? best.plainLyrics : null)
+              : best.plainLyrics,
+          candidateTitle: best.trackName,
+          candidateArtist: best.artistName,
+          durationSeconds: best.durationSeconds,
+        ),
+        reachable: true,
       );
     } catch (_) {
-      return null;
+      return const _LrclibLookup(null, reachable: false);
     } finally {
       client.close(force: true);
     }
@@ -294,6 +395,9 @@ class LyricsService {
       final decoded = jsonDecode(file.readAsStringSync());
       if (decoded is! Map) return const _CacheRead();
       if (decoded['notFound'] == true) {
+        final version =
+            int.tryParse(decoded['queryVersion']?.toString() ?? '');
+        if (version != queryVersion) return const _CacheRead();
         final cachedAt =
             DateTime.tryParse(decoded['cachedAt']?.toString() ?? '');
         final fresh = cachedAt != null &&
@@ -313,6 +417,7 @@ class LyricsService {
       final payload = result?.toJson() ??
           <String, dynamic>{
             'notFound': true,
+            'queryVersion': queryVersion,
             'cachedAt': DateTime.now().toIso8601String(),
           };
       await file.writeAsString(jsonEncode(payload), flush: true);
@@ -342,4 +447,15 @@ class _CacheRead {
 
   final LyricsResult? result;
   final bool freshNegative;
+}
+
+class _LrclibLookup {
+  const _LrclibLookup(this.result, {required this.reachable});
+
+  /// Lyrics found, or null when the provider had no usable match.
+  final LyricsResult? result;
+
+  /// True when LRCLIB answered with a well-formed response, so a null
+  /// [result] means "definitively not found" instead of "lookup failed".
+  final bool reachable;
 }
