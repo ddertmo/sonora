@@ -7,6 +7,7 @@ import 'package:share_plus/share_plus.dart';
 import '../app_scope.dart';
 import '../error_mapper.dart';
 import '../job_manager.dart';
+import '../lyrics_service.dart';
 import '../models.dart';
 import '../naming.dart';
 import '../theme.dart';
@@ -139,38 +140,41 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 
     final finished = await job.done;
     if (!mounted) return;
+    // Look up lyrics before consuming the alert so the automatic lookup also
+    // runs when the global shell grabs the completion alert first.
+    final lyrics = await _prefetchLyricsIfRequested(finished.finishedTrack);
     final alert = manager.takeAlert(finished.id);
     if (alert == null) return;
-    if (alert.success) {
-      final track = alert.job.finishedTrack;
-      if (track != null) {
-        // Best-effort: prefetch/cache lyrics when user opted in.
-        // Uses existing LyricsService (embedded tags then LRCLIB cache).
-        // Some videos have no lyrics; this is a no-op in that case.
-        await _prefetchLyricsIfRequested(track);
-      }
-    }
-    await _presentAlert(alert);
+    await _presentAlert(alert, lyrics: lyrics);
   }
 
-  Future<void> _prefetchLyricsIfRequested(LibraryTrack track) async {
-    if (!_fetchLyrics) return;
+  /// Returns the lookup result so the success modal can say when nothing was
+  /// found. Best-effort: failures degrade to null and never block the UI.
+  Future<LyricsResult?> _prefetchLyricsIfRequested(LibraryTrack? track) async {
+    if (!_fetchLyrics || track == null) return null;
     try {
-      await SonoraScope.of(context).lyrics.fetchLyrics(track);
+      return await SonoraScope.of(context).lyrics.fetchLyrics(track);
     } catch (_) {
       // Best-effort only.
+      return null;
     }
   }
 
-  Future<void> _presentAlert(PendingJobAlert alert) async {
+  Future<void> _presentAlert(
+    PendingJobAlert alert, {
+    LyricsResult? lyrics,
+  }) async {
     final services = SonoraScope.of(context);
     final manager = services.jobManager;
     if (alert.success) {
       final track = alert.job.finishedTrack;
       if (track == null) return;
+      final missingLyrics =
+          _fetchLyrics && (lyrics == null || !lyrics.hasLyrics);
       await showSonoraSuccessModal(
         context,
         track: track,
+        footnote: missingLyrics ? 'No lyrics/captions found' : null,
         onPlay: () {
           unawaited(services.player.setQueue(<LibraryTrack>[track]));
         },
@@ -346,7 +350,9 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                         : (value) => setState(() => _fetchLyrics = value),
                     title: const Text('Download lyrics when available'),
                     subtitle: const Text(
-                      'Saves synced lyrics/captions when the source has them. Some videos have none.',
+                      'Looks up lyrics after the download: the file’s own '
+                      'lyrics first, then an online search by song name and '
+                      'artist. Some songs have none.',
                       style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
                     ),
                   ),

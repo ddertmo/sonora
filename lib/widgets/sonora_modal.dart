@@ -151,6 +151,7 @@ Future<void> showSonoraSuccessModal(
   required LibraryTrack track,
   String? title,
   String? subtitle,
+  String? footnote,
   VoidCallback? onPlay,
   Future<void> Function()? onShare,
 }) async {
@@ -161,6 +162,7 @@ Future<void> showSonoraSuccessModal(
       useRootNavigator: true,
       builder: (dialogContext) {
         final location = resolvePublicLocation(track);
+        final note = footnote?.trim();
         return _ModalFrame(
           accent: SonoraColors.success,
           icon: Icons.check_circle_rounded,
@@ -202,6 +204,17 @@ Future<void> showSonoraSuccessModal(
                             fontWeight: FontWeight.w600,
                           ),
                         ),
+                        if (note != null && note.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            note,
+                            style: const TextStyle(
+                              color: SonoraColors.muted,
+                              fontSize: 11.5,
+                              height: 1.35,
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

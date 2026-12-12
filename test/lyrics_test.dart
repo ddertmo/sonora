@@ -112,4 +112,58 @@ void main() {
       expect(looksLikeLrc('plain lyrics only'), isFalse);
     });
   });
+
+  group('Lyrics search query', () {
+    test('cleans a decorated YouTube title for the search', () {
+      final query = lyricsSearchQuery(
+        'Zak Azoury - Temptress [OFFICIAL LYRIC VIDEO]',
+        'Zak Azoury',
+      );
+      expect(query.title, 'Temptress');
+      expect(query.artist, 'Zak Azoury');
+    });
+
+    test('strips channel suffixes from the artist', () {
+      expect(cleanLyricsArtist('Zak Azoury - Topic'), 'Zak Azoury');
+      expect(cleanLyricsArtist('Some Artist VEVO'), 'Some Artist');
+    });
+
+    test('leaves plain titles and artists unchanged', () {
+      final query = lyricsSearchQuery('Song Title', 'The Artist');
+      expect(query.title, 'Song Title');
+      expect(query.artist, 'The Artist');
+    });
+
+    test('keeps the full title when the leading half is not the artist', () {
+      final query = lyricsSearchQuery('Some Song - Live at Wembley', 'The Artist');
+      expect(query.title, 'Some Song - Live at Wembley');
+      expect(query.artist, 'The Artist');
+    });
+
+    test('never returns an empty title when the input has text', () {
+      expect(lyricsSearchQuery('[OFFICIAL VIDEO]', 'Artist').title, isNotEmpty);
+      expect(lyricsSearchQuery('Song - ', 'Artist').title, isNotEmpty);
+      expect(lyricsSearchQuery('Temptress', '').title, 'Temptress');
+    });
+
+    test('cleaned names score a candidate higher than the raw title', () {
+      final track = _track(
+        title: 'Zak Azoury - Temptress [OFFICIAL LYRIC VIDEO]',
+        artist: 'Zak Azoury',
+        durationMs: 193000,
+      );
+      final query = lyricsSearchQuery(track.title, track.artist);
+      final cleaned = track.copyWith(title: query.title, artist: query.artist);
+      final candidate = _candidate(
+        title: 'Temptress',
+        artist: 'Zak Azoury',
+        durationSeconds: 193,
+        synced: '[00:09.26]la',
+      );
+      expect(
+        scoreLyricsCandidate(candidate, cleaned),
+        greaterThan(scoreLyricsCandidate(candidate, track)!),
+      );
+    });
+  });
 }

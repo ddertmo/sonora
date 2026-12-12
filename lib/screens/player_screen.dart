@@ -391,8 +391,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
               children: <Widget>[
                 const Icon(Icons.lyrics_outlined, color: SonoraColors.muted, size: 40),
                 const SizedBox(height: 10),
-                const Text('No lyrics found for this song',
+                const Text('No lyrics/captions found',
                     style: TextStyle(color: Colors.white70)),
+                const SizedBox(height: 6),
+                const Text(
+                  'Tried embedded lyrics and an online search.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                ),
                 const SizedBox(height: 10),
                 OutlinedButton(
                   onPressed: () => _retryLyrics(track),
@@ -616,7 +622,13 @@ class _PlayerScreenState extends State<PlayerScreen> {
                   size: 36,
                 ),
                 const SizedBox(height: 10),
-                const Text('No lyrics found for this song'),
+                const Text('No lyrics/captions found'),
+                const SizedBox(height: 6),
+                const Text(
+                  'Tried embedded lyrics and an online search.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                ),
                 const SizedBox(height: 10),
                 OutlinedButton(
                   onPressed: () => _retryLyrics(track),
