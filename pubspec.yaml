@@ -24,6 +24,8 @@ dependencies:
   audio_metadata_reader: 1.8.1
   flutter_lyric: 4.1.0
   yaml: ^3.1.3
+  crypto: ^3.0.8
+  package_info_plus: ^10.2.2
 
 dev_dependencies:
   flutter_test:

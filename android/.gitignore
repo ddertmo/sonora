@@ -12,3 +12,7 @@ GeneratedPluginRegistrant.java
 key.properties
 **/*.keystore
 **/*.jks
+
+# Stable release signing (CI secrets; never commit)
+keystore.properties
+**/*.p12

@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../app_scope.dart';
+import '../app_update_service.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/brand.dart';
@@ -24,6 +25,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String _version = 'Version unavailable';
   bool _updating = false;
   String? _updateMessage;
+  String _installedVersion = '';
+  bool _checkingAppUpdate = false;
+  bool _downloadingAppUpdate = false;
+  double? _appUpdateProgress;
+  AppUpdateInfo? _availableUpdate;
+  String? _appUpdateMessage;
 
   @override
   void didChangeDependencies() {
@@ -31,6 +38,83 @@ class _SettingsScreenState extends State<SettingsScreen> {
     if (_started) return;
     _started = true;
     _loadVersion();
+    _loadInstalledVersion();
+  }
+
+  Future<void> _loadInstalledVersion() async {
+    final label =
+        await SonoraScope.of(context).appUpdates.currentVersionLabel();
+    if (!mounted) return;
+    setState(() => _installedVersion = label);
+  }
+
+  Future<void> _checkAppUpdate() async {
+    if (_checkingAppUpdate || _downloadingAppUpdate) return;
+    setState(() {
+      _checkingAppUpdate = true;
+      _appUpdateMessage = null;
+    });
+    try {
+      final info =
+          await SonoraScope.of(context).appUpdates.checkForUpdate();
+      if (!mounted) return;
+      setState(() {
+        _availableUpdate = info;
+        _appUpdateMessage = info == null
+            ? 'You are up to date.'
+            : 'Update available: version ${info.versionName} '
+                '(${info.sizeLabel}). Tap download to install it.';
+      });
+    } on AppUpdateException catch (error) {
+      if (!mounted) return;
+      setState(() => _appUpdateMessage = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _appUpdateMessage =
+          'Could not check for updates. Check your connection and try again.');
+    } finally {
+      if (mounted) setState(() => _checkingAppUpdate = false);
+    }
+  }
+
+  Future<void> _downloadAppUpdate() async {
+    final info = _availableUpdate;
+    if (info == null || _downloadingAppUpdate || _checkingAppUpdate) return;
+    setState(() {
+      _downloadingAppUpdate = true;
+      _appUpdateProgress = null;
+      _appUpdateMessage = null;
+    });
+    try {
+      final services = SonoraScope.of(context);
+      final file = await services.appUpdates.downloadUpdate(
+        info,
+        onProgress: (progress) {
+          if (mounted) setState(() => _appUpdateProgress = progress);
+        },
+      );
+      final opened = await services.appUpdates.installUpdate(file);
+      if (!mounted) return;
+      setState(() {
+        _appUpdateMessage = opened
+            ? 'Installer opened. Tap Install to finish updating.'
+            : 'Could not open the installer.';
+      });
+    } on AppUpdateException catch (error) {
+      if (!mounted) return;
+      setState(() => _appUpdateMessage = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _appUpdateMessage =
+          'Update download failed. Details are in Settings → Diagnostics.');
+    } finally {
+      if (mounted) {
+        setState(() {
+          _downloadingAppUpdate = false;
+          _appUpdateProgress = null;
+        });
+      }
+    }
   }
 
   Future<void> _loadVersion() async {
@@ -379,6 +463,124 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             fontSize: 12,
                           ),
                         ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'App'),
+              SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        const Icon(
+                          Icons.system_update_rounded,
+                          color: SonoraColors.yellow,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: <Widget>[
+                              const Text(
+                                'Sonora version',
+                                style: TextStyle(fontWeight: FontWeight.w700),
+                              ),
+                              Text(
+                                _installedVersion.isEmpty
+                                    ? 'Installed updates download here'
+                                    : 'Installed: $_installedVersion',
+                                style: const TextStyle(
+                                  color: SonoraColors.muted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (_checkingAppUpdate)
+                          const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        else if (_availableUpdate != null)
+                          Text(
+                            'v${_availableUpdate!.versionName} available',
+                            style: const TextStyle(
+                              color: SonoraColors.yellow,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (_appUpdateMessage != null) ...<Widget>[
+                      const SizedBox(height: 10),
+                      Text(
+                        _appUpdateMessage!,
+                        style: const TextStyle(
+                          color: SonoraColors.muted,
+                          fontSize: 11.5,
+                          height: 1.35,
+                        ),
+                      ),
+                    ],
+                    if (_downloadingAppUpdate) ...<Widget>[
+                      const SizedBox(height: 12),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(8),
+                        child: LinearProgressIndicator(
+                          minHeight: 6,
+                          value: _appUpdateProgress,
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        _appUpdateProgress == null
+                            ? 'Downloading update…'
+                            : 'Downloading update… '
+                                '${(_appUpdateProgress! * 100).round()}%',
+                        style: const TextStyle(
+                          color: SonoraColors.muted,
+                          fontSize: 11.5,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: <Widget>[
+                        OutlinedButton.icon(
+                          onPressed: (_checkingAppUpdate ||
+                                  _downloadingAppUpdate)
+                              ? null
+                              : _checkAppUpdate,
+                          icon: const Icon(Icons.refresh_rounded, size: 18),
+                          label: Text(
+                            _checkingAppUpdate
+                                ? 'Checking…'
+                                : 'Check for updates',
+                          ),
+                        ),
+                        if (_availableUpdate != null)
+                          FilledButton.icon(
+                            onPressed: (_checkingAppUpdate ||
+                                    _downloadingAppUpdate)
+                                ? null
+                                : _downloadAppUpdate,
+                            icon: const Icon(Icons.download_rounded, size: 18),
+                            label: Text(
+                              _downloadingAppUpdate
+                                  ? 'Downloading…'
+                                  : 'Download and install',
+                            ),
+                          ),
                       ],
                     ),
                   ],

@@ -1,5 +1,6 @@
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'app_update_service.dart';
 import 'audio_metadata_service.dart';
 import 'audius_service.dart';
 import 'converter_service.dart';
@@ -26,7 +27,9 @@ class SonoraServices {
     required this.lyrics,
     required this.jobManager,
     AudiusService? audius,
-  }) : audius = audius ?? AudiusService();
+    AppUpdateService? appUpdates,
+  })  : audius = audius ?? AudiusService(),
+        appUpdates = appUpdates ?? AppUpdateService();
 
   final SettingsStore settings;
   final HistoryStore history;
@@ -39,6 +42,7 @@ class SonoraServices {
   final LyricsService lyrics;
   final JobManager jobManager;
   final AudiusService audius;
+  final AppUpdateService appUpdates;
 
   static Future<SonoraServices> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -83,6 +87,7 @@ class SonoraServices {
       lyrics: lyrics,
       jobManager: jobManager,
       audius: AudiusService(),
+      appUpdates: AppUpdateService(),
     );
   }
 
