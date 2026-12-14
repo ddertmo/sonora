@@ -7,9 +7,12 @@ import '../audius_service.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/brand.dart';
+import 'downloader_screen.dart';
 
-/// Audius-powered discovery: search public Audius tracks, stream a preview
-/// in the player, or download publicly downloadable tracks into the library.
+enum _DiscoverSource { youtube, audius }
+
+/// Music discovery: search YouTube videos (opened in the download form) or
+/// public Audius tracks (stream a preview or download to the library).
 class DiscoverScreen extends StatefulWidget {
   const DiscoverScreen({super.key});
 
@@ -18,8 +21,10 @@ class DiscoverScreen extends StatefulWidget {
 }
 
 class _DiscoverScreenState extends State<DiscoverScreen> {
+  _DiscoverSource _source = _DiscoverSource.youtube;
   final TextEditingController _searchController = TextEditingController();
   List<AudiusTrack> _results = const <AudiusTrack>[];
+  List<VideoInfoModel> _ytdlpResults = const <VideoInfoModel>[];
   bool _loading = false;
   bool _searched = false;
   String? _error;
@@ -32,12 +37,29 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     super.dispose();
   }
 
+  String get _sourceName =>
+      _source == _DiscoverSource.youtube ? 'YouTube' : 'Audius';
+
+  void _setSource(_DiscoverSource source) {
+    if (source == _source) return;
+    setState(() {
+      _source = source;
+      _results = const <AudiusTrack>[];
+      _ytdlpResults = const <VideoInfoModel>[];
+      _searched = false;
+      _error = null;
+      _loading = false;
+      _busyId = null;
+      _downloadProgress.clear();
+    });
+  }
+
   Future<void> _search() async {
     final query = _searchController.text.trim();
     if (query.isEmpty) {
       showSonoraSnack(
         context,
-        'Type a song or artist to search Audius.',
+        'Type a song or artist to search $_sourceName.',
         isError: true,
       );
       return;
@@ -46,6 +68,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       _loading = true;
       _error = null;
     });
+    if (_source == _DiscoverSource.youtube) {
+      await _searchYoutube(query);
+      return;
+    }
     try {
       final results = await SonoraScope.of(context).audius.search(query);
       if (!mounted) return;
@@ -65,6 +91,36 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     } finally {
       if (mounted) setState(() => _loading = false);
     }
+  }
+
+  Future<void> _searchYoutube(String query) async {
+    try {
+      final results = await SonoraScope.of(context).ytdlp.searchVideos(query);
+      if (!mounted) return;
+      setState(() {
+        _ytdlpResults = results;
+        _searched = true;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error is SonoraException
+            ? error.message
+            : 'Search failed. Check your connection and try again.';
+        _searched = true;
+        _ytdlpResults = const <VideoInfoModel>[];
+      });
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  void _openVideo(VideoInfoModel video) {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => DownloaderScreen(initialUrl: video.webpageUrl),
+      ),
+    );
   }
 
   Future<void> _play(AudiusTrack track) async {
@@ -160,9 +216,34 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                   style: Theme.of(context).textTheme.headlineSmall,
                 ),
                 const SizedBox(height: 2),
-                const Text(
-                  'Search Audius — stream a preview or download to your library.',
-                  style: TextStyle(color: SonoraColors.muted, fontSize: 12),
+                Text(
+                  _source == _DiscoverSource.youtube
+                      ? 'Search YouTube — tap a result to open the download form.'
+                      : 'Search Audius — stream a preview or download to your library.',
+                  style: const TextStyle(
+                    color: SonoraColors.muted,
+                    fontSize: 12,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 10, 20, 0),
+            child: Wrap(
+              spacing: 8,
+              children: <Widget>[
+                ChoiceChip(
+                  label: const Text('YouTube'),
+                  selected: _source == _DiscoverSource.youtube,
+                  showCheckmark: false,
+                  onSelected: (_) => _setSource(_DiscoverSource.youtube),
+                ),
+                ChoiceChip(
+                  label: const Text('Audius'),
+                  selected: _source == _DiscoverSource.audius,
+                  showCheckmark: false,
+                  onSelected: (_) => _setSource(_DiscoverSource.audius),
                 ),
               ],
             ),
@@ -176,9 +257,9 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                     controller: _searchController,
                     textInputAction: TextInputAction.search,
                     onSubmitted: (_) => _search(),
-                    decoration: const InputDecoration(
-                      hintText: 'Song or artist on Audius',
-                      prefixIcon: Icon(Icons.search_rounded),
+                    decoration: InputDecoration(
+                      hintText: 'Song or artist on $_sourceName',
+                      prefixIcon: const Icon(Icons.search_rounded),
                       isDense: true,
                     ),
                   ),
@@ -197,7 +278,134 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
     );
   }
 
+  Widget _buildYoutubeBody() {
+    if (_loading) {
+      return const Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            CircularProgressIndicator(),
+            SizedBox(height: 12),
+            Text(
+              'Preparing the download engine…',
+              style: TextStyle(color: SonoraColors.muted, fontSize: 12),
+            ),
+          ],
+        ),
+      );
+    }
+    if (_error != null) {
+      return ListView(
+        children: <Widget>[
+          EmptyState(
+            icon: Icons.cloud_off_outlined,
+            title: 'Search failed',
+            message: _error!,
+          ),
+        ],
+      );
+    }
+    if (!_searched) {
+      return ListView(
+        children: const <Widget>[
+          EmptyState(
+            icon: Icons.explore_outlined,
+            title: 'Find new music',
+            message: 'Search YouTube above and tap a video to open the '
+                'download form, where you can also look up its lyrics.',
+          ),
+        ],
+      );
+    }
+    if (_ytdlpResults.isEmpty) {
+      return ListView(
+        children: const <Widget>[
+          EmptyState(
+            icon: Icons.search_off_rounded,
+            title: 'No results',
+            message: 'YouTube returned no videos for that search. '
+                'Try a different song or artist.',
+          ),
+        ],
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+      itemCount: _ytdlpResults.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 8),
+      itemBuilder: (context, index) => _videoCard(_ytdlpResults[index]),
+    );
+  }
+
+  Widget _videoCard(VideoInfoModel video) {
+    return SurfaceCard(
+      padding: const EdgeInsets.all(10),
+      child: InkWell(
+        onTap: () => _openVideo(video),
+        borderRadius: BorderRadius.circular(12),
+        child: Row(
+          children: <Widget>[
+            ClipRRect(
+              borderRadius: BorderRadius.circular(12),
+              child: SizedBox(width: 52, height: 52, child: _videoArtwork(video)),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Text(
+                    video.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    video.uploader,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: SonoraColors.muted,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    video.durationLabel,
+                    style: const TextStyle(
+                      color: SonoraColors.muted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.download_outlined, color: SonoraColors.muted),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _videoArtwork(VideoInfoModel video) {
+    const fallback = ColoredBox(
+      color: SonoraColors.surfaceAlt,
+      child: Icon(Icons.music_note_rounded, color: SonoraColors.muted),
+    );
+    final url = video.thumbnail;
+    if (url == null || url.isEmpty) return fallback;
+    return Image.network(
+      url,
+      fit: BoxFit.cover,
+      errorBuilder: (_, _, _) => fallback,
+    );
+  }
+
   Widget _buildBody() {
+    if (_source == _DiscoverSource.youtube) return _buildYoutubeBody();
     if (_loading) {
       return const Center(child: CircularProgressIndicator());
     }
