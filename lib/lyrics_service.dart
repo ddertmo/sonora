@@ -100,7 +100,7 @@ class LyricsResult {
     return LyricsResult(
       source: json['source']?.toString() ?? 'lrclib',
       synced: _nonEmpty(json['synced']),
-      plain: _nonEmpty(json['plain']),
+      plain: stripPlainTimestamps(json['plain']?.toString()),
       candidateTitle: _nonEmpty(json['candidateTitle']),
       candidateArtist: _nonEmpty(json['candidateArtist']),
       candidateAlbum: _nonEmpty(json['candidateAlbum']),
@@ -298,6 +298,33 @@ LyricsCandidate? bestLyricsCandidate(
 bool looksLikeLrc(String value) =>
     RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]').hasMatch(value);
 
+/// Removes timestamp markers that sometimes leak into *plain* (untimed)
+/// lyrics: bracketed LRC tags `[mm:ss(.cc)]`, word tags `<mm:ss.cc>`, and a
+/// leading bare `mm:ss` prefix. Synced and word-sync text is never passed
+/// here, so LRC timing is left untouched. Returns null if nothing remains.
+String? stripPlainTimestamps(String? raw) {
+  if (raw == null) return null;
+  var text = raw.replaceAll(
+    RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]'),
+    '',
+  );
+  text = text.replaceAll(
+    RegExp(r'<\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?>'),
+    '',
+  );
+  final leadingStamp = RegExp(r'^\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?');
+  final lines = <String>[];
+  for (final line in text.split('\n')) {
+    var cleaned = line.trim();
+    final stamp = leadingStamp.firstMatch(cleaned);
+    if (stamp != null) cleaned = cleaned.substring(stamp.end).trimLeft();
+    if (cleaned.isEmpty) continue;
+    lines.add(cleaned);
+  }
+  final result = lines.join('\n').trim();
+  return result.isEmpty ? null : result;
+}
+
 int? _msValue(Object? value) {
   if (value is num) return value.round();
   return int.tryParse(value?.toString() ?? '');
@@ -366,19 +393,9 @@ LyricsResult? lyricsResultFromCandidate(LyricsCandidate candidate) {
       ? lyricsFileToLrc(candidate.lyricsFile!)
       : null;
   final synced = fromFile ?? candidate.syncedLyrics;
-  String? plain = candidate.plainLyrics;
+  String? plain = stripPlainTimestamps(candidate.plainLyrics);
   if (plain == null && fromFile != null) {
-    plain = fromFile
-        .split('\n')
-        .map(
-          (line) => line
-              .replaceAll(RegExp(r'\[\d+:\d{2}[.:]\d+\]'), '')
-              .replaceAll(RegExp(r'<\d+:\d{2}[.:]\d+>'), '')
-              .trim(),
-        )
-        .join('\n')
-        .trim();
-    if (plain.isEmpty) plain = null;
+    plain = stripPlainTimestamps(fromFile);
   }
   if ((synced?.trim().isEmpty ?? true) && (plain?.isEmpty ?? true)) {
     return null;
@@ -494,7 +511,7 @@ class LyricsService {
     return LyricsResult(
       source: 'embedded',
       synced: looksLikeLrc(lyrics) ? lyrics : null,
-      plain: looksLikeLrc(lyrics) ? null : lyrics,
+      plain: looksLikeLrc(lyrics) ? null : stripPlainTimestamps(lyrics),
     );
   }
 
@@ -517,7 +534,7 @@ class LyricsService {
         return LyricsResult(
           source: 'sidecar',
           synced: looksLikeLrc(text) ? text : null,
-          plain: looksLikeLrc(text) ? null : text,
+          plain: looksLikeLrc(text) ? null : stripPlainTimestamps(text),
         );
       }
       return null;

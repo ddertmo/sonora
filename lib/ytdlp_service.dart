@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -235,6 +236,48 @@ class YtdlpService {
       throw const SonoraException(
         'YTDLP_ERROR',
         'Fetching video information timed out. Check your connection.',
+      );
+    }
+  }
+
+  /// Runs a YouTube-style search through the app's yt-dlp engine and
+  /// returns the parsed results. Uses `execute` + `--dump-single-json` on the
+  /// native side (never `getInfo`, which is for a single video).
+  Future<List<VideoInfoModel>> searchVideos(
+    String query, {
+    int limit = 12,
+  }) async {
+    if (kIsWeb) {
+      throw const SonoraException(
+        'ENGINE_UNAVAILABLE',
+        'Video search needs the Android app.',
+      );
+    }
+    final input = ytSearchInput(query, limit: limit);
+    await initEngine();
+    try {
+      final raw = await _channel
+          .invokeMethod<String>('searchVideos', <String, dynamic>{
+        'input': input,
+      }).timeout(const Duration(seconds: 120));
+      return parseVideoSearchResults(raw);
+    } on PlatformException catch (error) {
+      _recordError('searchVideos', error.code, error.message, error.details);
+      final mapped = mapError(
+        code: error.code,
+        message: error.message,
+        details: error.details?.toString(),
+        context: 'ytdlp.searchVideos',
+      );
+      throw SonoraException(
+        error.code,
+        mapped.message,
+        details: mapped.diagnostics,
+      );
+    } on TimeoutException {
+      throw const SonoraException(
+        'YTDLP_ERROR',
+        'Search timed out. Check your connection and try again.',
       );
     }
   }
@@ -1018,4 +1061,64 @@ String _stripExtension(String name) {
   final index = name.lastIndexOf('.');
   if (index <= 0) return name;
   return name.substring(0, index);
+}
+
+/// Builds a yt-dlp search input such as `ytsearch12:cats`. Collapses
+/// whitespace, clamps [limit] to 1..25, and rejects a blank query locally
+/// (no native call). Kept pure so it can be unit tested.
+String ytSearchInput(String query, {int limit = 12}) {
+  final collapsed = query.trim().replaceAll(RegExp(r'\s+'), ' ');
+  if (collapsed.isEmpty) {
+    throw const SonoraException(
+      'YTDLP_ERROR',
+      'Type something to search for.',
+    );
+  }
+  return 'ytsearch${limit.clamp(1, 25)}:$collapsed';
+}
+
+String? _firstNonEmptyString(Object? a, [Object? b, Object? c]) {
+  for (final value in <Object?>[a, b, c]) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  return null;
+}
+
+/// Parses the JSON printed by `--dump-single-json --flat-playlist` into
+/// video results. Tolerates null/malformed entries and missing fields so a
+/// single bad entry never breaks the whole search. Kept pure for tests.
+List<VideoInfoModel> parseVideoSearchResults(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const <VideoInfoModel>[];
+  Object? decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    return const <VideoInfoModel>[];
+  }
+  final entries = decoded is Map ? decoded['entries'] : null;
+  if (entries is! List) return const <VideoInfoModel>[];
+  final results = <VideoInfoModel>[];
+  for (final entry in entries) {
+    if (entry is! Map) continue;
+    final id = entry['id'] is String ? (entry['id'] as String).trim() : '';
+    if (id.isEmpty) continue;
+    final url = _firstNonEmptyString(entry['webpage_url'], entry['url']) ??
+        'https://www.youtube.com/watch?v=$id';
+    final duration = entry['duration'];
+    results.add(VideoInfoModel.fromMap(<String, dynamic>{
+      'title': _firstNonEmptyString(entry['title'], entry['fulltitle']) ??
+          'Untitled',
+      'uploader': _firstNonEmptyString(
+            entry['channel'],
+            entry['uploader'],
+            entry['extractor'],
+          ) ?? 'Unknown channel',
+      'webpageUrl': url,
+      'thumbnail': _firstNonEmptyString(entry['thumbnail']),
+      'durationSeconds': duration is num
+          ? duration.round()
+          : int.tryParse(duration?.toString() ?? '') ?? 0,
+    }));
+  }
+  return List<VideoInfoModel>.unmodifiable(results);
 }

@@ -312,4 +312,51 @@ lines:
       );
     });
   });
+
+  group('Plain lyrics timestamp stripping', () {
+    test('removes bracketed and word-sync tags from plain text', () {
+      expect(
+        stripPlainTimestamps('[00:12.34]Hello [01:30]world'),
+        'Hello world',
+      );
+      expect(
+        stripPlainTimestamps('<00:12.34>Hello <00:13.00>world'),
+        'Hello world',
+      );
+    });
+
+    test('strips a leading bare timestamp but keeps mid-line times', () {
+      expect(stripPlainTimestamps('00:12 Hello there'), 'Hello there');
+      expect(
+        stripPlainTimestamps('Meet me at 1:30 tonight'),
+        'Meet me at 1:30 tonight',
+      );
+    });
+
+    test('drops timestamp-only and empty lines', () {
+      expect(stripPlainTimestamps('[00:01]\n00:02\n'), isNull);
+      expect(
+        stripPlainTimestamps('[00:01]\nHello\n[00:02]\nWorld'),
+        'Hello\nWorld',
+      );
+    });
+
+    test('leaves clean plain text untouched and null as null', () {
+      expect(stripPlainTimestamps('plain lyrics'), 'plain lyrics');
+      expect(stripPlainTimestamps(null), isNull);
+      expect(looksLikeLrc('[00:12.34]line'), isTrue);
+    });
+
+    test('cleans plain lyrics from a candidate and a cached result', () {
+      final result = lyricsResultFromCandidate(
+        _candidate(plain: '[00:01]Hello\n[00:02]World'),
+      );
+      expect(result?.plain, 'Hello\nWorld');
+      final cached = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'plain': '[00:01]Hello\n00:02 World',
+      });
+      expect(cached.plain, 'Hello\nWorld');
+    });
+  });
 }
