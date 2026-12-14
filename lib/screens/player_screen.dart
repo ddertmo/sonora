@@ -871,8 +871,10 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   void initState() {
     super.initState();
-    final synced = widget.result.synced;
-    if (synced != null && synced.trim().isNotEmpty) {
+    // The parser leaves `<mm:ss.cc>` word tags in the line text, so feed it
+    // canonical, words-only LRC. No timed lines means the plain view takes over.
+    final synced = normalizeSyncedLrc(widget.result.synced);
+    if (synced != null && synced.isNotEmpty) {
       final controller = LyricController()..load(synced);
       controller.setPosition(widget.player.player.position);
       _controller = controller;
@@ -891,7 +893,9 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    final plain = widget.result.plain ??
+    // Always sanitize at display time: a dirty cached/plain value must never
+    // leak raw timestamps, and the helper is idempotent on clean text.
+    final plain = stripPlainTimestamps(widget.result.plain) ??
         stripPlainTimestamps(widget.result.synced);
     final hasPlain = plain != null && plain.trim().isNotEmpty;
 
