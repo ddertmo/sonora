@@ -865,6 +865,9 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   LyricController? _controller;
   StreamSubscription<Duration>? _positionSubscription;
 
+  /// Show the clean, full lyrics by default; "Synced" is an optional view.
+  bool _showFull = true;
+
   @override
   void initState() {
     super.initState();
@@ -888,13 +891,33 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (controller != null) {
-      return LyricView(
-        controller: controller,
-        preset: _sonoraLyricPreset,
-        onLineTap: (line) => widget.player.seek(line.seekPosition),
-      );
-    }
+    final plain = widget.result.plain ??
+        stripPlainTimestamps(widget.result.synced);
+    final hasPlain = plain != null && plain.trim().isNotEmpty;
+
+    // No synced text: the plain block is all we have (unchanged behaviour).
+    if (controller == null) return _plainLyrics(plain ?? '');
+
+    final syncedView = LyricView(
+      controller: controller,
+      preset: _sonoraLyricPreset,
+      onLineTap: (line) => widget.player.seek(line.seekPosition),
+    );
+    if (!hasPlain) return syncedView;
+
+    // Both views exist: default to clean full lyrics, offer a small toggle.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _lyricsModeToggle(),
+        Expanded(child: _showFull ? _plainLyrics(plain) : syncedView),
+      ],
+    );
+  }
+
+  /// Selectable, timestamp-free full lyrics — reused for both inline and
+  /// fullscreen (transparent) surfaces.
+  Widget _plainLyrics(String text) {
     return Container(
       width: double.infinity,
       padding: widget.transparent ? EdgeInsets.zero : const EdgeInsets.all(16),
@@ -907,7 +930,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
             ),
       child: SingleChildScrollView(
         child: SelectableText(
-          widget.result.plain ?? '',
+          text,
           style: TextStyle(
             color: widget.transparent ? Colors.white : SonoraColors.text,
             fontSize: widget.transparent ? 20 : 15,
@@ -917,6 +940,38 @@ class _LyricsPanelState extends State<_LyricsPanel> {
           textAlign: widget.transparent ? TextAlign.center : TextAlign.start,
         ),
       ),
+    );
+  }
+
+  Widget _lyricsModeToggle() {
+    Widget button(String label, bool active) {
+      return TextButton(
+        onPressed:
+            active ? null : () => setState(() => _showFull = !_showFull),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active
+                ? SonoraColors.yellow
+                : (widget.transparent ? Colors.white70 : SonoraColors.muted),
+            fontSize: 12,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: <Widget>[
+        button('Full lyrics', _showFull),
+        button('Synced', !_showFull),
+      ],
     );
   }
 }

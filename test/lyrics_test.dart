@@ -256,6 +256,7 @@ lines:
           await service.fetchLyrics(track, allowNetwork: false);
       expect(result?.source, 'sidecar');
       expect(result?.synced, contains('sidecar line'));
+      expect(result?.plain, 'sidecar line');
     });
   });
 
@@ -357,6 +358,45 @@ lines:
         'plain': '[00:01]Hello\n00:02 World',
       });
       expect(cached.plain, 'Hello\nWorld');
+    });
+
+    test('derives clean full text from a synced-only candidate', () {
+      const synced = '[00:01.00]Hello\n[00:02.00]World';
+      final result = lyricsResultFromCandidate(_candidate(synced: synced));
+      expect(result, isNotNull);
+      expect(result!.plain, 'Hello\nWorld');
+      expect(result.synced, synced);
+    });
+
+    test('strips LRC metadata keys but keeps real bracketed labels', () {
+      expect(
+        stripPlainTimestamps(
+          '[ti:Song]\n[ar:Artist]\n[offset:+250]\n[00:01.00]Hello',
+        ),
+        'Hello',
+      );
+      expect(stripPlainTimestamps('[00:01.00][ar:X][ti:Y]Hello'), 'Hello');
+      expect(
+        stripPlainTimestamps('[Chorus]\n[Verse 2: Bono]\n[00:01]Hello'),
+        '[Chorus]\n[Verse 2: Bono]\nHello',
+      );
+      expect(
+        stripPlainTimestamps('Meet me at 1:30 tonight'),
+        'Meet me at 1:30 tonight',
+      );
+    });
+
+    test('derives plain text from cached synced and word-sync entries', () {
+      final cached = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'synced': '[00:01.00]Hello\n[00:02.00]World',
+      });
+      expect(cached.plain, 'Hello\nWorld');
+      final wordSync = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'synced': '[00:01.00]<00:01.00>Hello <00:02.00>world',
+      });
+      expect(wordSync.plain, 'Hello world');
     });
   });
 }

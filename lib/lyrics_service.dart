@@ -97,10 +97,14 @@ class LyricsResult {
       };
 
   factory LyricsResult.fromJson(Map<String, dynamic> json) {
+    final synced = _nonEmpty(json['synced']);
     return LyricsResult(
       source: json['source']?.toString() ?? 'lrclib',
-      synced: _nonEmpty(json['synced']),
-      plain: stripPlainTimestamps(json['plain']?.toString()),
+      synced: synced,
+      // Heal older cache entries that stored only synced text: derive clean
+      // full lyrics at read time without refetching.
+      plain: stripPlainTimestamps(json['plain']?.toString()) ??
+          stripPlainTimestamps(synced),
       candidateTitle: _nonEmpty(json['candidateTitle']),
       candidateArtist: _nonEmpty(json['candidateArtist']),
       candidateAlbum: _nonEmpty(json['candidateAlbum']),
@@ -298,10 +302,11 @@ LyricsCandidate? bestLyricsCandidate(
 bool looksLikeLrc(String value) =>
     RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]').hasMatch(value);
 
-/// Removes timestamp markers that sometimes leak into *plain* (untimed)
-/// lyrics: bracketed LRC tags `[mm:ss(.cc)]`, word tags `<mm:ss.cc>`, and a
-/// leading bare `mm:ss` prefix. Synced and word-sync text is never passed
-/// here, so LRC timing is left untouched. Returns null if nothing remains.
+/// Removes timing and LRC metadata markers so callers always get clean, full
+/// text: bracketed tags `[mm:ss(.cc)]`, word tags `<mm:ss.cc>`, a leading bare
+/// `mm:ss` prefix and leading metadata keys such as `[ti:…]` / `[ar:…]`.
+/// Real bracketed labels like `[Chorus]` or `[Verse 2: Bono]` are preserved.
+/// Returns null if nothing remains.
 String? stripPlainTimestamps(String? raw) {
   if (raw == null) return null;
   var text = raw.replaceAll(
@@ -313,11 +318,27 @@ String? stripPlainTimestamps(String? raw) {
     '',
   );
   final leadingStamp = RegExp(r'^\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?');
+  // Whitelist LRC metadata keys only — never eat real section labels.
+  final metadataTag = RegExp(
+    r'^\[(?:ti|ar|al|au|by|offset|re|ve|length|tool|encoding):[^\]]*\]',
+    caseSensitive: false,
+  );
   final lines = <String>[];
   for (final line in text.split('\n')) {
     var cleaned = line.trim();
-    final stamp = leadingStamp.firstMatch(cleaned);
-    if (stamp != null) cleaned = cleaned.substring(stamp.end).trimLeft();
+    while (true) {
+      final meta = metadataTag.firstMatch(cleaned);
+      if (meta != null) {
+        cleaned = cleaned.substring(meta.end).trimLeft();
+        continue;
+      }
+      final stamp = leadingStamp.firstMatch(cleaned);
+      if (stamp != null) {
+        cleaned = cleaned.substring(stamp.end).trimLeft();
+        continue;
+      }
+      break;
+    }
     if (cleaned.isEmpty) continue;
     lines.add(cleaned);
   }
@@ -393,10 +414,10 @@ LyricsResult? lyricsResultFromCandidate(LyricsCandidate candidate) {
       ? lyricsFileToLrc(candidate.lyricsFile!)
       : null;
   final synced = fromFile ?? candidate.syncedLyrics;
-  String? plain = stripPlainTimestamps(candidate.plainLyrics);
-  if (plain == null && fromFile != null) {
-    plain = stripPlainTimestamps(fromFile);
-  }
+  // Always guarantee clean, full text — synced-only sources (embedded LRC,
+  // .lrc sidecars, LRCLIB synced rows) carry no plainLyrics of their own.
+  final plain = stripPlainTimestamps(candidate.plainLyrics) ??
+      stripPlainTimestamps(synced);
   if ((synced?.trim().isEmpty ?? true) && (plain?.isEmpty ?? true)) {
     return null;
   }
@@ -511,7 +532,7 @@ class LyricsService {
     return LyricsResult(
       source: 'embedded',
       synced: looksLikeLrc(lyrics) ? lyrics : null,
-      plain: looksLikeLrc(lyrics) ? null : stripPlainTimestamps(lyrics),
+      plain: stripPlainTimestamps(lyrics),
     );
   }
 
@@ -534,7 +555,7 @@ class LyricsService {
         return LyricsResult(
           source: 'sidecar',
           synced: looksLikeLrc(text) ? text : null,
-          plain: looksLikeLrc(text) ? null : stripPlainTimestamps(text),
+          plain: stripPlainTimestamps(text),
         );
       }
       return null;
