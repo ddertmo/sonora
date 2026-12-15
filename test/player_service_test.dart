@@ -18,6 +18,39 @@ void main() {
     });
   });
 
+  group('monotonicLyricPosition', () {
+    test('passes advancing positions through unchanged', () {
+      expect(
+        monotonicLyricPosition(null, const Duration(seconds: 5)),
+        const Duration(seconds: 5),
+      );
+      expect(
+        monotonicLyricPosition(
+          const Duration(seconds: 5),
+          const Duration(seconds: 6),
+        ),
+        const Duration(seconds: 6),
+      );
+    });
+
+    test('holds the last position when the player clock reads stale', () {
+      expect(
+        monotonicLyricPosition(
+          const Duration(seconds: 5),
+          const Duration(milliseconds: 4900),
+        ),
+        const Duration(seconds: 5),
+      );
+      expect(
+        monotonicLyricPosition(
+          const Duration(seconds: 5),
+          const Duration(seconds: 5),
+        ),
+        const Duration(seconds: 5),
+      );
+    });
+  });
+
   testWidgets('shared seek bar renders fallback duration', (tester) async {
     final player = PlayerService();
     addTearDown(player.dispose);

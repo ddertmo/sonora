@@ -242,3 +242,12 @@ LoopMode nextRepeatMode(LoopMode current) => switch (current) {
     };
 
 bool toggledShuffle(bool current) => !current;
+
+/// Monotonic hold for lyric positions: players can briefly report an older
+/// position right after play/seek (the extrapolated clock runs ahead of the
+/// platform clock), which would make synced lyrics jump backwards and then
+/// re-advance late. Holding the last shown position until the player clock
+/// catches up keeps lyric lines moving forward at their exact timestamps
+/// with no drift. Pure helper so the rule is unit-testable.
+Duration monotonicLyricPosition(Duration? last, Duration current) =>
+    (last == null || current > last) ? current : last;

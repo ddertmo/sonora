@@ -845,6 +845,83 @@ class _TopBar extends StatelessWidget {
   }
 }
 
+/// Adapts just_audio to flutter_lyric's [LyricProgressSource] so synced
+/// lyrics are driven by the player's own clock instead of a polled
+/// position stream. While playing, the lyric controller samples
+/// [position] on every display frame; [position] itself is just_audio's
+/// interpolated clock (extrapolated from the platform player), held
+/// monotonic so a transient stale platform reading right after play/seek
+/// cannot rewind the highlighted line and then re-advance it late.
+/// [changes] republishes player events and position discontinuities
+/// (seeks) so seeks while paused still land immediately.
+class _PlayerLyricProgressSource implements LyricProgressSource {
+  _PlayerLyricProgressSource(this._player);
+
+  final AudioPlayer _player;
+  Duration? _floor;
+  AudioSource? _audioSource;
+  int? _index;
+  ProcessingState? _processingState;
+  int _listeners = 0;
+
+  /// Drops the monotonic floor whenever the timeline itself changes
+  /// (new source/index, or entering/leaving loading), so a previous
+  /// track's position can never floor the new track's lyrics.
+  void _checkTimeline() {
+    final state = _player.processingState;
+    if (!identical(_audioSource, _player.audioSource) ||
+        _index != _player.currentIndex ||
+        state == ProcessingState.idle ||
+        state == ProcessingState.loading ||
+        _processingState == ProcessingState.idle ||
+        _processingState == ProcessingState.loading) {
+      _floor = null;
+    }
+    _audioSource = _player.audioSource;
+    _index = _player.currentIndex;
+    _processingState = state;
+  }
+
+  @override
+  Duration get position {
+    _checkTimeline();
+    final held = monotonicLyricPosition(_floor, _player.position);
+    _floor = held;
+    return held;
+  }
+
+  @override
+  bool get isAdvancing =>
+      _player.playing && _player.processingState == ProcessingState.ready;
+
+  @override
+  Stream<void> get changes => _changes;
+
+  late final Stream<void> _changes = Stream<void>.multi((events) {
+    // A seek may have happened while no controller was listening.
+    if (_listeners++ == 0) _floor = null;
+    final updates = _player.playerEventStream.listen(
+      (_) {
+        _checkTimeline();
+        events.add(null);
+      },
+      onError: events.addError,
+      onDone: events.close,
+    );
+    final jumps = _player.positionDiscontinuityStream.listen(
+      (_) {
+        _floor = null;
+        events.add(null);
+      },
+      onError: events.addError,
+    );
+    events.onCancel = () async {
+      _listeners--;
+      await Future.wait([updates.cancel(), jumps.cancel()]);
+    };
+  }, isBroadcast: true);
+}
+
 class _LyricsPanel extends StatefulWidget {
   const _LyricsPanel({
     super.key,
@@ -863,24 +940,28 @@ class _LyricsPanel extends StatefulWidget {
 
 class _LyricsPanelState extends State<_LyricsPanel> {
   LyricController? _controller;
-  StreamSubscription<Duration>? _positionSubscription;
 
   @override
   void initState() {
     super.initState();
     final synced = widget.result.synced;
     if (synced != null && synced.trim().isNotEmpty) {
-      final controller = LyricController()..load(synced);
-      controller.setPosition(widget.player.player.position);
-      _controller = controller;
-      _positionSubscription =
-          widget.player.positionStream.listen(controller.setPosition);
+      // Feed lyrics straight from the player's own clock via a progress
+      // source: flutter_lyric then samples the (interpolated) just_audio
+      // position on every display frame while playing, so a line becomes
+      // active on the exact frame its timestamp is reached. The previous
+      // manual wiring only updated on the ≤200ms position-stream ticks
+      // (and never marked the position as advancing, so the per-frame
+      // sampler stayed off), making every line land late.
+      _controller =
+          LyricController(
+            progressSource: _PlayerLyricProgressSource(widget.player.player),
+          )..load(synced);
     }
   }
 
   @override
   void dispose() {
-    _positionSubscription?.cancel();
     _controller?.dispose();
     super.dispose();
   }
