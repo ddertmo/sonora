@@ -376,6 +376,7 @@ class YtdlpService {
         );
       }
 
+      _setProgress(ProgressPhase.downloading, 0.5, taskId);
       _setProgress(ProgressPhase.converting, 0.5, taskId);
       final converted = await converter.convertToFile(
         inputPath: downloadedPath,
@@ -387,13 +388,14 @@ class YtdlpService {
         onProgress: (fraction) {
           _setProgress(
             ProgressPhase.converting,
-            0.5 + (fraction * 0.45),
+            0.5 + (fraction * 0.35),
             taskId,
           );
         },
       );
 
-      _setProgress(ProgressPhase.saving, 0.96, taskId);
+      // Adding cover art / finishing touches before the final save step.
+      _setProgress(ProgressPhase.finishing, 0.86, taskId);
       var track = await library.importFile(
         File(converted.path),
         title: title,
@@ -422,6 +424,7 @@ class YtdlpService {
         }
       }
 
+      _setProgress(ProgressPhase.saving, 0.96, taskId);
       history.completeTask(
         taskId,
         outputPath: track.filePath,
@@ -1102,23 +1105,62 @@ List<VideoInfoModel> parseVideoSearchResults(String? raw) {
     if (entry is! Map) continue;
     final id = entry['id'] is String ? (entry['id'] as String).trim() : '';
     if (id.isEmpty) continue;
-    final url = _firstNonEmptyString(entry['webpage_url'], entry['url']) ??
-        'https://www.youtube.com/watch?v=$id';
+
+    // Flat searches often return `url` as a bare video id, not a real URL.
+    final rawUrl = _firstNonEmptyString(entry['webpage_url'], entry['url']);
+    final url = (rawUrl != null && rawUrl.contains('://'))
+        ? _upgradeToHttps(rawUrl)
+        : 'https://www.youtube.com/watch?v=$id';
+
     final duration = entry['duration'];
+    final creators = entry['creators'];
+    final creatorText = creators is List
+        ? creators
+            .whereType<String>()
+            .map((s) => s.trim())
+            .where((s) => s.isNotEmpty)
+            .join(', ')
+        : null;
+
     results.add(VideoInfoModel.fromMap(<String, dynamic>{
       'title': _firstNonEmptyString(entry['title'], entry['fulltitle']) ??
           'Untitled',
       'uploader': _firstNonEmptyString(
-            entry['channel'],
             entry['uploader'],
+            entry['channel'],
             entry['extractor'],
           ) ?? 'Unknown channel',
+      'channel': _firstNonEmptyString(entry['channel'], entry['uploader']),
+      'artist': _firstNonEmptyString(
+        entry['artist'],
+        entry['creator'],
+        creatorText,
+      ),
       'webpageUrl': url,
-      'thumbnail': _firstNonEmptyString(entry['thumbnail']),
+      'thumbnail': _pickThumbnail(entry, url),
       'durationSeconds': duration is num
           ? duration.round()
           : int.tryParse(duration?.toString() ?? '') ?? 0,
     }));
   }
   return List<VideoInfoModel>.unmodifiable(results);
+}
+
+String _upgradeToHttps(String url) =>
+    url.startsWith('http://') ? 'https://${url.substring(7)}' : url;
+
+/// Prefers a direct thumbnail, then the best URL from `thumbnails[]`, and
+/// finally synthesizes YouTube's standard cover for the video id.
+String? _pickThumbnail(Map entry, String? webpageUrl) {
+  final direct = _firstNonEmptyString(entry['thumbnail']);
+  if (direct != null) return _upgradeToHttps(direct);
+  final thumbs = entry['thumbnails'];
+  if (thumbs is List) {
+    for (final thumb in thumbs.reversed) {
+      if (thumb is! Map) continue;
+      final url = _firstNonEmptyString(thumb['url']);
+      if (url != null) return _upgradeToHttps(url);
+    }
+  }
+  return youtubeThumbnailUrl(webpageUrl);
 }

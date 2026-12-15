@@ -123,6 +123,10 @@ class JobHandle {
   JobStatus status = JobStatus.queued;
   double progress = 0;
   String phaseLabel = 'Waiting…';
+
+  /// Index into [downloadSteps] for the step checklist, or -1 when this job
+  /// has no step list (fetch/convert). Updated as the engine reports phases.
+  int currentStep = -1;
   bool cancelRequested = false;
   String? resolvedTitle;
   String? resolvedArtist;
@@ -442,8 +446,9 @@ class JobManager extends ChangeNotifier {
     job
       ..status = JobStatus.running
       ..phaseLabel = job.type == JobType.fetch
-          ? 'Fetching video details…'
-          : 'Preparing download…';
+          ? 'Fetching video info…'
+          : 'Preparing download…'
+      ..currentStep = job.type == JobType.download ? 0 : -1;
     _notify();
     unawaited(_execute(job));
   }
@@ -521,12 +526,24 @@ class JobManager extends ChangeNotifier {
   }
 
   Future<void> _runFetch(JobHandle job) async {
+    job
+      ..currentStep = 1
+      ..phaseLabel = 'Fetching video info…';
+    _notify();
     final info = await executor.fetchInfo(job.url!);
     job
       ..info = info
       ..resolvedTitle = info.title
-      ..resolvedArtist = info.uploader;
+      ..resolvedArtist = _artistFor(info);
     if (!job.cancelRequested) _storePreview(job.url!, info);
+  }
+
+  /// Prefers the inferred real artist over the raw uploader/channel, while
+  /// falling back to the uploader when nothing better can be determined.
+  String _artistFor(VideoInfoModel info) {
+    final artist = info.displayArtist.trim();
+    if (artist.isEmpty || artist == 'Unknown artist') return info.uploader;
+    return artist;
   }
 
   Future<void> _runDownload(JobHandle job) async {
@@ -534,7 +551,9 @@ class JobManager extends ChangeNotifier {
     var info = job.info ?? _previews[url];
 
     if (info == null) {
-      job.phaseLabel = 'Fetching video details…';
+      job
+        ..phaseLabel = 'Fetching video info…'
+        ..currentStep = 1;
       _notify();
       try {
         info = await executor.fetchInfo(url);
@@ -558,11 +577,13 @@ class JobManager extends ChangeNotifier {
     if (job.cancelRequested) return;
 
     final title = job.name.trim().isNotEmpty ? job.name.trim() : info.title;
-    final artist =
-        job.artist.trim().isNotEmpty ? job.artist.trim() : info.uploader;
+    final artist = job.artist.trim().isNotEmpty
+        ? job.artist.trim()
+        : _artistFor(info);
     job
       ..resolvedTitle = title
       ..resolvedArtist = artist
+      ..currentStep = 2
       ..phaseLabel = 'Preparing download…';
     _notify();
 
@@ -609,7 +630,9 @@ class JobManager extends ChangeNotifier {
       final job = _running;
       if (job == null || job.type == JobType.fetch) return;
       final snapshot = executor.progress.value;
+      final step = downloadStepIndex(snapshot.phase);
       job.progress = snapshot.fraction.clamp(0.0, 1.0).toDouble();
+      if (step >= 0) job.currentStep = step;
       job.phaseLabel = friendlyPhaseLabel(snapshot, job.format);
       _notify();
     };
@@ -760,8 +783,14 @@ String friendlyPhaseLabel(OperationProgress progress, AudioFormat format) {
   switch (progress.phase) {
     case ProgressPhase.idle:
       return 'Waiting…';
+    case ProgressPhase.searching:
+      return 'Searching YouTube…';
+    case ProgressPhase.fetching:
+      return 'Fetching video info…';
     case ProgressPhase.converting:
       return 'Converting to ${format.label}…';
+    case ProgressPhase.finishing:
+      return 'Adding cover & tags…';
     case ProgressPhase.saving:
       return 'Saving to your music…';
     case ProgressPhase.done:
