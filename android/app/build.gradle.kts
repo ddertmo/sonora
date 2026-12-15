@@ -30,7 +30,10 @@ android {
         versionName = flutter.versionName
 
         // youtubedl-android ships a bundled Python + yt-dlp + FFmpeg. Sonora
-        // targets 64-bit ARM phones only, which keeps the APK small.
+        // targets 64-bit ARM phones only. NOTE: this abiFilters entry only
+        // affects NDK-built libraries; prebuilt AAR .so files still ship
+        // for every ABI in a universal APK. The shipped size is kept small
+        // by CI's `flutter build apk --split-per-abi` (arm64 variant only).
         ndk {
             abiFilters.add("arm64-v8a")
         }
