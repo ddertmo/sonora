@@ -38,6 +38,13 @@ android {
 
     signingConfigs {
         create("release") {
+            // Sign with BOTH schemes explicitly: with minSdk 24 AGP
+            // otherwise emits a v2-only APK, which some OEM system
+            // installers / file-manager installers reject with a generic
+            // "problem parsing the package" error. v1+v2 installs
+            // everywhere v2-only does, with no downside here.
+            enableV1Signing = true
+            enableV2Signing = true
             if (keystorePropsFile.exists()) {
                 storeFile = file(keystoreProperties.getProperty("storeFile"))
                 storeType = "PKCS12"
