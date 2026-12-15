@@ -88,14 +88,23 @@ jobs:
             echo "::warning::No KEYSTORE_BASE64 secret; falling back to debug signing"
           fi
 
-      # --build-number (the workflow run number) is the in-app updater's
-      # version code; --build-name comes from pubspec.yaml.
-      - name: Build release APK
-        run: flutter build apk --release --build-number=${{ github.run_number }}
+      # --build-number (the workflow run number) feeds the in-app updater;
+      # --build-name comes from pubspec.yaml. --split-per-abi is essential:
+      # ndk.abiFilters does NOT filter prebuilt AAR libraries (FFmpegKit,
+      # bundled Python, Flutter engine), so the universal APK quietly
+      # carried x86_64 (~70MB) + armeabi-v7a (~68MB) native libs Sonora
+      # never uses (~219MB total). Publishing only the arm64 split drops
+      # the download to ~75MB and installed size with it. The arm64
+      # split's real versionCode is build-number + 2000, which the
+      # version.json step below publishes from the APK itself.
+      - name: Build release APK (arm64)
+        run: |
+          flutter build apk --release --split-per-abi \
+            --build-number=${{ github.run_number }}
 
       - name: APK info and version file
         run: |
-          APK=build/app/outputs/flutter-apk/app-release.apk
+          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           ls -lh "$APK"
           cp "$APK" Sonora-latest.apk
           sha256sum Sonora-latest.apk | tee app-release.apk.sha256
@@ -105,8 +114,7 @@ jobs:
           # Publish the APK's REAL versionCode, read back from the built
           # APK (same hardening as OC Console): the in-app updater compares
           # this against PackageInfo's buildNumber, so the two must agree
-          # even if packaging options (e.g. split-per-abi offsets) change.
-          # Sonora does not split, so the fallback is the raw run number.
+          # even though the arm64 split adds +2000 to the raw build number.
           ACTUAL_CODE=''
           AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
           if [ -n "$AAPT2" ]; then
@@ -114,8 +122,8 @@ jobs:
               | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p" | head -1)
           fi
           if [ -z "$ACTUAL_CODE" ]; then
-            echo "::warning::aapt2 unavailable; using workflow run number as version_code"
-            ACTUAL_CODE="${{ github.run_number }}"
+            echo "::warning::aapt2 unavailable; using run number + 2000 (arm64 split offset)"
+            ACTUAL_CODE=$(( ${{ github.run_number }} + 2000 ))
           fi
           echo "APK versionCode=$ACTUAL_CODE (run number ${{ github.run_number }})"
           printf '{"version_name":"%s","version_code":%s,"apk":"Sonora-latest.apk","abi":"arm64-v8a","sha256":"%s","size":%s}\n' \
