@@ -97,10 +97,14 @@ class LyricsResult {
       };
 
   factory LyricsResult.fromJson(Map<String, dynamic> json) {
+    final synced = _nonEmpty(json['synced']);
     return LyricsResult(
       source: json['source']?.toString() ?? 'lrclib',
-      synced: _nonEmpty(json['synced']),
-      plain: _nonEmpty(json['plain']),
+      synced: synced,
+      // Heal older cache entries that stored only synced text: derive clean
+      // full lyrics at read time without refetching.
+      plain: stripPlainTimestamps(json['plain']?.toString()) ??
+          stripPlainTimestamps(synced),
       candidateTitle: _nonEmpty(json['candidateTitle']),
       candidateArtist: _nonEmpty(json['candidateArtist']),
       candidateAlbum: _nonEmpty(json['candidateAlbum']),
@@ -298,6 +302,133 @@ LyricsCandidate? bestLyricsCandidate(
 bool looksLikeLrc(String value) =>
     RegExp(r'\[\d{1,3}:\d{1,2}(?:[.:]\d{1,3})?\]').hasMatch(value);
 
+/// The body shared by every timestamp form we strip: `mm:ss`, `m:s`,
+/// `mm:ss.cc`, `mm:ss,cc` and `mm:ss:cc`. Spaces inside tags are tolerated.
+const String _lrcTimeBody = r'(\d{1,3}):(\d{1,2})(?:[.:,](\d{1,3}))?';
+
+final RegExp _bracketTime = RegExp(r'\[\s*' + _lrcTimeBody + r'\s*\]');
+final RegExp _wordTime = RegExp(r'<\s*' + _lrcTimeBody + r'\s*>');
+/// A leading timestamp, optionally bare, in `(mm:ss.cc)` or `mm:ss(.cc)` form.
+final RegExp _leadingTime =
+    RegExp(r'^\s*(?:\(\s*)?' + _lrcTimeBody + r'(?:\s*\))?');
+final RegExp _leadingWordTime = RegExp(r'^\s*<\s*' + _lrcTimeBody + r'\s*>');
+
+// Whitelist LRC metadata keys only — never eat real section labels like
+// `[Chorus]` or `[Verse 2: Bono]`.
+const String _metadataKey =
+    r'(?:ti|ar|al|au|by|offset|re|ve|length|tool|encoding)';
+final RegExp _lrcMetadataTag = RegExp(
+  r'\[\s*' + _metadataKey + r'\s*:[^\]]*\]',
+  caseSensitive: false,
+);
+final RegExp _leadingLrcMetadataTag = RegExp(
+  r'^\s*\[\s*' + _metadataKey + r'\s*:[^\]]*\]',
+  caseSensitive: false,
+);
+
+/// Removes timing and LRC metadata markers so callers always get clean, full
+/// text: bracketed tags `[mm:ss(.cc)]`, word tags `<mm:ss.cc>`, a leading bare
+/// `mm:ss` prefix (also `(mm:ss.cc)`) and leading metadata keys such as
+/// `[ti:…]` / `[ar:…]`. Real bracketed labels like `[Chorus]` or
+/// `[Verse 2: Bono]` and mid-line times ("Meet me at 1:30") are preserved.
+/// Returns null if nothing remains.
+String? stripPlainTimestamps(String? raw) {
+  if (raw == null) return null;
+  final text = raw.replaceAll(_bracketTime, '').replaceAll(_wordTime, '');
+  final lines = <String>[];
+  for (final line in text.split('\n')) {
+    var cleaned = line.trim();
+    while (true) {
+      final meta = _leadingLrcMetadataTag.firstMatch(cleaned);
+      if (meta != null) {
+        cleaned = cleaned.substring(meta.end).trimLeft();
+        continue;
+      }
+      final stamp = _leadingTime.firstMatch(cleaned);
+      if (stamp != null) {
+        cleaned = cleaned.substring(stamp.end).trimLeft();
+        continue;
+      }
+      break;
+    }
+    if (cleaned.isEmpty) continue;
+    lines.add(cleaned);
+  }
+  final result = lines.join('\n').trim();
+  return result.isEmpty ? null : result;
+}
+
+int _stampMs(RegExpMatch match) {
+  final minutes = int.tryParse(match.group(1) ?? '') ?? 0;
+  final seconds = int.tryParse(match.group(2) ?? '') ?? 0;
+  final fraction = match.group(3);
+  var ms = 0;
+  if (fraction != null && fraction.isNotEmpty) {
+    // `.5`, `.50` and `.500` are all half a second; `:` is a valid separator.
+    ms = int.tryParse(fraction.padRight(3, '0').substring(0, 3)) ?? 0;
+  }
+  return minutes * 60000 + seconds * 1000 + ms;
+}
+
+/// Turns a raw LRC document into the canonical form the lyric parser expects,
+/// with **only clean line text** after each timestamp. The parser never strips
+/// `<mm:ss.cc>` word tags, so word-sync lines otherwise display raw `<times>`
+/// before every line. This normalizes `[m:s.x]`, `<m:s.x>`, bare `m:s`,
+/// `(m:s.x)`, `.`/`,`/`:` fractions and repeated timestamps, keeps timestamp-
+/// only gap lines and the `[offset:…]` tag (so highlighting/seeking stay
+/// in sync), drops other metadata and untimed lines, and returns null when no
+/// timed line remains. Stored lyrics are left untouched; call this at display
+/// time only.
+String? normalizeSyncedLrc(String? raw) {
+  if (raw == null) return null;
+  var source = raw;
+  if (source.startsWith('\uFEFF')) source = source.substring(1);
+
+  int? offsetMs;
+  final out = <String>[];
+  for (final rawLine in source.split('\n')) {
+    var line = rawLine.trim();
+    if (line.isEmpty) continue;
+
+    line = line.replaceAllMapped(_lrcMetadataTag, (match) {
+      final tag = match.group(0)!;
+      final colon = tag.indexOf(':');
+      if (tag.substring(1, colon).trim().toLowerCase() == 'offset') {
+        offsetMs = int.tryParse(
+          tag.substring(colon + 1, tag.length - 1).trim().replaceFirst('+', ''),
+        );
+      }
+      return '';
+    });
+    if (line.isEmpty) continue;
+
+    // Every bracketed timestamp becomes its own line. Repeated
+    // `[t1][t2]text` therefore keeps two timed entries, and timestamp-only
+    // lines survive as gaps.
+    final stamps = _bracketTime.allMatches(line).toList();
+    var rest = line.replaceAll(_bracketTime, '').trimLeft();
+    if (stamps.isEmpty) {
+      // A line timed only by a leading word tag or a bare/parenthesized time.
+      final match = _leadingWordTime.firstMatch(rest) ?? _leadingTime.firstMatch(rest);
+      if (match != null) {
+        stamps.add(match);
+        rest = rest.substring(match.end).trimLeft();
+      }
+    }
+    if (stamps.isEmpty) continue; // untimed lines live in the plain view
+
+    // Strip any remaining word-sync tags so only the words are displayed.
+    final text = rest.replaceAll(_wordTime, '').trim();
+    for (final stamp in stamps) {
+      out.add('[${_lrcStamp(_stampMs(stamp))}]$text');
+    }
+  }
+
+  if (out.isEmpty) return null;
+  if (offsetMs != null) out.insert(0, '[offset:$offsetMs]');
+  return out.join('\n');
+}
+
 int? _msValue(Object? value) {
   if (value is num) return value.round();
   return int.tryParse(value?.toString() ?? '');
@@ -366,20 +497,10 @@ LyricsResult? lyricsResultFromCandidate(LyricsCandidate candidate) {
       ? lyricsFileToLrc(candidate.lyricsFile!)
       : null;
   final synced = fromFile ?? candidate.syncedLyrics;
-  String? plain = candidate.plainLyrics;
-  if (plain == null && fromFile != null) {
-    plain = fromFile
-        .split('\n')
-        .map(
-          (line) => line
-              .replaceAll(RegExp(r'\[\d+:\d{2}[.:]\d+\]'), '')
-              .replaceAll(RegExp(r'<\d+:\d{2}[.:]\d+>'), '')
-              .trim(),
-        )
-        .join('\n')
-        .trim();
-    if (plain.isEmpty) plain = null;
-  }
+  // Always guarantee clean, full text — synced-only sources (embedded LRC,
+  // .lrc sidecars, LRCLIB synced rows) carry no plainLyrics of their own.
+  final plain = stripPlainTimestamps(candidate.plainLyrics) ??
+      stripPlainTimestamps(synced);
   if ((synced?.trim().isEmpty ?? true) && (plain?.isEmpty ?? true)) {
     return null;
   }
@@ -494,7 +615,7 @@ class LyricsService {
     return LyricsResult(
       source: 'embedded',
       synced: looksLikeLrc(lyrics) ? lyrics : null,
-      plain: looksLikeLrc(lyrics) ? null : lyrics,
+      plain: stripPlainTimestamps(lyrics),
     );
   }
 
@@ -517,7 +638,7 @@ class LyricsService {
         return LyricsResult(
           source: 'sidecar',
           synced: looksLikeLrc(text) ? text : null,
-          plain: looksLikeLrc(text) ? null : text,
+          plain: stripPlainTimestamps(text),
         );
       }
       return null;

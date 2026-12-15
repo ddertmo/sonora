@@ -99,12 +99,20 @@ class JobProgressCard extends StatelessWidget {
     this.progress,
     this.canceling = false,
     this.onCancel,
+    this.steps,
+    this.currentStep = -1,
   });
 
   final String label;
   final double? progress;
   final bool canceling;
   final VoidCallback? onCancel;
+
+  /// Optional ordered checklist. When supplied, each step shows a check (done),
+  /// spinner (current) or dim circle (pending). Index >= steps.length means
+  /// every step is complete. Converters omit this and keep the compact layout.
+  final List<String>? steps;
+  final int currentStep;
 
   @override
   Widget build(BuildContext context) {
@@ -134,7 +142,53 @@ class JobProgressCard extends StatelessWidget {
                 ),
             ],
           ),
-          const SizedBox(height: 10),
+          if (steps != null) ...<Widget>[
+            const SizedBox(height: 12),
+            ...List<Widget>.generate(steps!.length, (index) {
+              final done = index < currentStep;
+              final current = index == currentStep;
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 7),
+                child: Row(
+                  children: <Widget>[
+                    SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: done
+                          ? const Icon(
+                              Icons.check_circle_rounded,
+                              color: SonoraColors.success,
+                              size: 18,
+                            )
+                          : current
+                              ? const SizedBox(
+                                  width: 16,
+                                  height: 16,
+                                  child: CircularProgressIndicator(strokeWidth: 2.2),
+                                )
+                              : const Icon(
+                                  Icons.radio_button_unchecked,
+                                  color: SonoraColors.muted,
+                                  size: 16,
+                                ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        steps![index],
+                        style: TextStyle(
+                          color: done || current ? null : SonoraColors.muted,
+                          fontWeight: current ? FontWeight.w700 : null,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            }),
+            const SizedBox(height: 4),
+          ],
           ClipRRect(
             borderRadius: BorderRadius.circular(8),
             child: LinearProgressIndicator(value: value, minHeight: 8),

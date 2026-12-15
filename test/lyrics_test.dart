@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:flutter_lyric/flutter_lyric.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sonora/lyrics_service.dart';
 import 'package:sonora/models.dart';
@@ -256,6 +257,7 @@ lines:
           await service.fetchLyrics(track, allowNetwork: false);
       expect(result?.source, 'sidecar');
       expect(result?.synced, contains('sidecar line'));
+      expect(result?.plain, 'sidecar line');
     });
   });
 
@@ -309,6 +311,174 @@ lines:
       expect(
         scoreLyricsCandidate(candidate, cleaned),
         greaterThan(scoreLyricsCandidate(candidate, track)!),
+      );
+    });
+  });
+
+  group('Plain lyrics timestamp stripping', () {
+    test('removes bracketed and word-sync tags from plain text', () {
+      expect(
+        stripPlainTimestamps('[00:12.34]Hello [01:30]world'),
+        'Hello world',
+      );
+      expect(
+        stripPlainTimestamps('<00:12.34>Hello <00:13.00>world'),
+        'Hello world',
+      );
+    });
+
+    test('strips a leading bare timestamp but keeps mid-line times', () {
+      expect(stripPlainTimestamps('00:12 Hello there'), 'Hello there');
+      expect(
+        stripPlainTimestamps('Meet me at 1:30 tonight'),
+        'Meet me at 1:30 tonight',
+      );
+    });
+
+    test('drops timestamp-only and empty lines', () {
+      expect(stripPlainTimestamps('[00:01]\n00:02\n'), isNull);
+      expect(
+        stripPlainTimestamps('[00:01]\nHello\n[00:02]\nWorld'),
+        'Hello\nWorld',
+      );
+    });
+
+    test('leaves clean plain text untouched and null as null', () {
+      expect(stripPlainTimestamps('plain lyrics'), 'plain lyrics');
+      expect(stripPlainTimestamps(null), isNull);
+      expect(looksLikeLrc('[00:12.34]line'), isTrue);
+    });
+
+    test('cleans plain lyrics from a candidate and a cached result', () {
+      final result = lyricsResultFromCandidate(
+        _candidate(plain: '[00:01]Hello\n[00:02]World'),
+      );
+      expect(result?.plain, 'Hello\nWorld');
+      final cached = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'plain': '[00:01]Hello\n00:02 World',
+      });
+      expect(cached.plain, 'Hello\nWorld');
+    });
+
+    test('derives clean full text from a synced-only candidate', () {
+      const synced = '[00:01.00]Hello\n[00:02.00]World';
+      final result = lyricsResultFromCandidate(_candidate(synced: synced));
+      expect(result, isNotNull);
+      expect(result!.plain, 'Hello\nWorld');
+      expect(result.synced, synced);
+    });
+
+    test('strips LRC metadata keys but keeps real bracketed labels', () {
+      expect(
+        stripPlainTimestamps(
+          '[ti:Song]\n[ar:Artist]\n[offset:+250]\n[00:01.00]Hello',
+        ),
+        'Hello',
+      );
+      expect(stripPlainTimestamps('[00:01.00][ar:X][ti:Y]Hello'), 'Hello');
+      expect(
+        stripPlainTimestamps('[Chorus]\n[Verse 2: Bono]\n[00:01]Hello'),
+        '[Chorus]\n[Verse 2: Bono]\nHello',
+      );
+      expect(
+        stripPlainTimestamps('Meet me at 1:30 tonight'),
+        'Meet me at 1:30 tonight',
+      );
+    });
+
+    test('derives plain text from cached synced and word-sync entries', () {
+      final cached = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'synced': '[00:01.00]Hello\n[00:02.00]World',
+      });
+      expect(cached.plain, 'Hello\nWorld');
+      final wordSync = LyricsResult.fromJson(<String, dynamic>{
+        'source': 'lrclib',
+        'synced': '[00:01.00]<00:01.00>Hello <00:02.00>world',
+      });
+      expect(wordSync.plain, 'Hello world');
+    });
+  });
+
+  group('Synced lyrics normalization', () {
+    test('passes canonical LRC through unchanged', () {
+      const lrc = '[00:01.00]Hello\n[00:02.50]World';
+      expect(normalizeSyncedLrc(lrc), lrc);
+    });
+
+    test('strips word-sync tags so only words are left on each line', () {
+      final lrc = normalizeSyncedLrc(
+        '[00:01.00]<00:01.00>Hello <00:02.00>world\n'
+        '[00:03.00]<00:03.00>Next <00:04.00>line',
+      );
+      expect(lrc, '[00:01.00]Hello world\n[00:03.00]Next line');
+      expect(lrc, isNot(contains('<')));
+
+      // The normalized text is what the lyric view actually parses/displays.
+      final document = LyricDocument.parse(lrc!);
+      expect(document.lines.map((line) => line.text), ['Hello world', 'Next line']);
+      expect(
+        document.lines.map((line) => line.start.inMilliseconds),
+        [1000, 3000],
+      );
+    });
+
+    test('canonicalizes 1-digit times, bare times and comma/colon fractions', () {
+      expect(normalizeSyncedLrc('[0:5.4]Hello'), '[00:05.40]Hello');
+      expect(normalizeSyncedLrc('00:05.40 Hello'), '[00:05.40]Hello');
+      expect(normalizeSyncedLrc('(00:05.40)Hello'), '[00:05.40]Hello');
+      expect(normalizeSyncedLrc('[00:05,40]Hello'), '[00:05.40]Hello');
+      expect(normalizeSyncedLrc('[ 00:05.40 ]Hello'), '[00:05.40]Hello');
+      // 0.5 s expressed three ways must produce the same timestamp.
+      expect(normalizeSyncedLrc('[00:05.5]Hi'), '[00:05.50]Hi');
+      expect(normalizeSyncedLrc('[00:05.500]Hi'), '[00:05.50]Hi');
+      expect(normalizeSyncedLrc('[00:05:50]Hi'), '[00:05.50]Hi');
+    });
+
+    test('keeps offset and timed lines but drops other LRC metadata', () {
+      expect(
+        normalizeSyncedLrc(
+          '[ti:Song]\n[ar:Artist]\n[offset:+250]\n'
+          '[ti:Song][00:01.00]Hello\n[00:02.00]World',
+        ),
+        '[offset:250]\n[00:01.00]Hello\n[00:02.00]World',
+      );
+      expect(
+        normalizeSyncedLrc('[offset:-120]\n[00:01.00]Hi'),
+        '[offset:-120]\n[00:01.00]Hi',
+      );
+    });
+
+    test('keeps timestamp-only gap lines and repeated timestamps', () {
+      expect(
+        normalizeSyncedLrc('[00:10.00]\n[00:11.00]Hello'),
+        '[00:10.00]\n[00:11.00]Hello',
+      );
+      expect(
+        normalizeSyncedLrc('[00:01.00][00:02.00]Hello'),
+        '[00:01.00]Hello\n[00:02.00]Hello',
+      );
+    });
+
+    test('returns null for untimed, empty or metadata-only input', () {
+      expect(normalizeSyncedLrc(null), isNull);
+      expect(normalizeSyncedLrc(''), isNull);
+      expect(normalizeSyncedLrc('just plain words'), isNull);
+      expect(normalizeSyncedLrc('[ti:Song]\n[ar:Artist]'), isNull);
+      expect(normalizeSyncedLrc('\uFEFF[00:01.00]Hello'), '[00:01.00]Hello');
+    });
+
+    test('plain stripping handles paren/comma forms without eating labels', () {
+      expect(stripPlainTimestamps('(00:01.00)Hello'), 'Hello');
+      expect(stripPlainTimestamps('[00:01,50]Hello'), 'Hello');
+      expect(
+        stripPlainTimestamps('Meet me at 1:30 tonight'),
+        'Meet me at 1:30 tonight',
+      );
+      expect(
+        stripPlainTimestamps('[Chorus]\n[00:01]Hello'),
+        '[Chorus]\nHello',
       );
     });
   });

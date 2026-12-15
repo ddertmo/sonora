@@ -386,23 +386,52 @@ class VideoInfoModel {
     required this.webpageUrl,
     this.thumbnail,
     this.durationSeconds = 0,
+    this.channel,
+    this.artist,
   });
 
   final String title;
+
+  /// Uploader/channel as reported by the engine. Kept for backwards
+  /// compatibility with cached previews; [displayArtist] is preferred in UI.
   final String uploader;
   final String webpageUrl;
   final String? thumbnail;
   final int durationSeconds;
 
+  /// Explicit `channel` metadata, when the payload provided it.
+  final String? channel;
+
+  /// Explicit `artist`/`creator` metadata, when the payload provided it.
+  final String? artist;
+
   String get durationLabel => formatDuration(durationSeconds * 1000);
 
+  /// Best-effort real artist for display. For covers the original artist often
+  /// is not in the metadata; we never invent one — the download form's artist
+  /// field stays editable so the user can correct it.
+  String get displayArtist => inferVideoArtist(
+        title: title,
+        artist: artist,
+        channel: channel,
+        uploader: uploader,
+      );
+
   factory VideoInfoModel.fromMap(Map<dynamic, dynamic> map, {String? fallbackUrl}) {
+    final webpageUrl = _string(map['webpageUrl'], fallback: fallbackUrl ?? '');
     return VideoInfoModel(
-      title: _string(map['title'], fallback: 'Untitled'),
-      uploader: _string(map['uploader'], fallback: 'Unknown channel'),
-      webpageUrl: _string(map['webpageUrl'], fallback: fallbackUrl ?? ''),
-      thumbnail: _nullableString(map['thumbnail']),
+      title: _string(
+        map['title'],
+        fallback: _string(map['fulltitle'], fallback: 'Untitled'),
+      ),
+      uploader: _firstNonEmpty(map['uploader'], map['channel']) ??
+          'Unknown channel',
+      webpageUrl: webpageUrl,
+      thumbnail: _nullableString(map['thumbnail']) ??
+          youtubeThumbnailUrl(webpageUrl),
       durationSeconds: _int(map['durationSeconds']),
+      channel: _firstNonEmpty(map['channel'], map['uploader']),
+      artist: _firstNonEmpty(map['artist'], map['creator'], _joined(map['creators'])),
     );
   }
 
@@ -412,20 +441,62 @@ class VideoInfoModel {
         'webpageUrl': webpageUrl,
         'thumbnail': thumbnail,
         'durationSeconds': durationSeconds,
+        'channel': channel,
+        'artist': artist,
       };
 
   factory VideoInfoModel.fromJson(Map<String, dynamic> json) {
+    final webpageUrl = _string(json['webpageUrl']);
     return VideoInfoModel(
       title: _string(json['title'], fallback: 'Untitled'),
       uploader: _string(json['uploader'], fallback: 'Unknown channel'),
-      webpageUrl: _string(json['webpageUrl']),
-      thumbnail: _nullableString(json['thumbnail']),
+      webpageUrl: webpageUrl,
+      thumbnail: _nullableString(json['thumbnail']) ??
+          youtubeThumbnailUrl(webpageUrl),
       durationSeconds: _int(json['durationSeconds']),
+      channel: _nullableString(json['channel']),
+      artist: _nullableString(json['artist']),
     );
   }
 }
 
-enum ProgressPhase { idle, downloading, converting, saving, done }
+/// Extra phases let the progress UI show the small steps around a download.
+/// They are mapped to ordered steps by [downloadStepIndex].
+enum ProgressPhase {
+  idle,
+  searching,
+  fetching,
+  downloading,
+  converting,
+  finishing,
+  saving,
+  done,
+}
+
+/// Ordered, user-facing steps of a YouTube download. Shown as a checklist by
+/// the progress card so the user can see the app is making progress.
+const List<String> downloadSteps = <String>[
+  'Searching',
+  'Fetching video info',
+  'Downloading & extracting audio',
+  'Converting',
+  'Adding lyrics, cover & tags',
+  'Saving',
+];
+
+/// Maps an engine phase to the index of the current step in [downloadSteps].
+/// `-1` means the phase is not a download step; `downloadSteps.length` means
+/// every step is complete. Kept pure so the mapping can be unit tested.
+int downloadStepIndex(ProgressPhase phase) => switch (phase) {
+      ProgressPhase.idle => -1,
+      ProgressPhase.searching => 0,
+      ProgressPhase.fetching => 1,
+      ProgressPhase.downloading => 2,
+      ProgressPhase.converting => 3,
+      ProgressPhase.finishing => 4,
+      ProgressPhase.saving => 5,
+      ProgressPhase.done => downloadSteps.length,
+    };
 
 class OperationProgress {
   const OperationProgress({
@@ -814,6 +885,131 @@ String sanitizeFileName(String input, {String fallback = 'sonora_audio'}) {
 String jsonEncodePretty(Object? value) {
   const encoder = JsonEncoder.withIndent('  ');
   return encoder.convert(value);
+}
+
+/// Picks a plain 11-character YouTube video id from a bare id or a watch,
+/// Shorts, youtu.be, embed or music URL. Returns null when nothing matches.
+String? extractVideoId(String? input) {
+  final value = (input ?? '').trim();
+  if (value.isEmpty) return null;
+  final valid = RegExp(r'^[A-Za-z0-9_-]{11}$');
+  final urlId = RegExp(r'^[A-Za-z0-9_-]+$');
+  if (valid.hasMatch(value)) return value;
+  try {
+    final uri = Uri.parse(value);
+    final host = uri.host.toLowerCase().replaceFirst('www.', '');
+    if (host == 'youtu.be') {
+      final segments = uri.pathSegments;
+      if (segments.isNotEmpty && urlId.hasMatch(segments.first)) {
+        return segments.first;
+      }
+    }
+    if (host == 'youtube.com' ||
+        host == 'm.youtube.com' ||
+        host == 'music.youtube.com') {
+      final v = uri.queryParameters['v'];
+      if (v != null && urlId.hasMatch(v)) return v;
+      final segments = uri.pathSegments;
+      for (final marker in <String>['shorts', 'embed', 'v']) {
+        final index = segments.indexOf(marker);
+        if (index >= 0 && index + 1 < segments.length) {
+          final id = segments[index + 1];
+          if (urlId.hasMatch(id)) return id;
+        }
+      }
+    }
+  } catch (_) {
+    // Not a parseable URL.
+  }
+  return null;
+}
+
+/// Builds a YouTube cover URL from a video id or URL. Returns null when the
+/// input is not a recognizable YouTube link.
+String? youtubeThumbnailUrl(String? urlOrId) {
+  final id = extractVideoId(urlOrId);
+  if (id == null) return null;
+  return 'https://i.ytimg.com/vi/$id/hqdefault.jpg';
+}
+
+/// Best-effort real-artist inference.
+///
+/// Priority: explicit artist/creator metadata, then a clean `Artist - Title`
+/// title prefix, then the channel/uploader. Cover credits in the title are
+/// removed before splitting so the cover uploader is never mistaken for the
+/// original artist; if nothing reliable is left we fall back to the channel
+/// and let the user fix it in the download form.
+String inferVideoArtist({
+  required String title,
+  String? artist,
+  String? channel,
+  String? uploader,
+}) {
+  final explicit = _firstNonEmpty(artist);
+  if (explicit != null) {
+    final cleaned = _cleanArtist(explicit);
+    if (cleaned.isNotEmpty) return cleaned;
+  }
+
+  final prefix = _splitArtistTitle(_stripCoverNoise(title));
+  if (prefix != null) {
+    final cleaned = _cleanArtist(prefix);
+    if (cleaned.isNotEmpty && cleaned.length <= 40) return cleaned;
+  }
+
+  final fallback = _firstNonEmpty(channel, uploader);
+  if (fallback != null) {
+    final cleaned = _cleanArtist(fallback);
+    if (cleaned.isNotEmpty) return cleaned;
+  }
+  return 'Unknown artist';
+}
+
+final RegExp _coverNoisePattern = RegExp(
+  r'[\(\[][^)\]]*\b(cover|karaoke|instrumental|tribute)\b[^)\]]*[\)\]]'
+  r'|\|\s*cover\b.*$',
+  caseSensitive: false,
+);
+
+String _stripCoverNoise(String title) =>
+    title.replaceAll(_coverNoisePattern, ' ').replaceAll(RegExp(r'\s+'), ' ').trim();
+
+String? _splitArtistTitle(String title) {
+  final match = RegExp(r'\s+[-–—]\s+').firstMatch(title);
+  if (match == null) return null;
+  final left = title.substring(0, match.start).trim();
+  final right = title.substring(match.end).trim();
+  if (left.isEmpty || right.isEmpty) return null;
+  return left;
+}
+
+String _cleanArtist(String value) {
+  var cleaned = value.trim();
+  // "Adele - Topic" and "Adele VEVO" are auto-generated uploader names.
+  cleaned = cleaned.replaceAll(RegExp(r'\s*[-–—]?\s*topic\s*$', caseSensitive: false), '');
+  cleaned = cleaned.replaceAll(RegExp(r'\s*vevo\s*$', caseSensitive: false), '');
+  cleaned = cleaned.replaceAll(
+    RegExp(r'\s*[\(\[][^)\]]*(official|music video|lyrics|visualizer|audio)[^)\]]*[\)\]]\s*$', caseSensitive: false),
+    '',
+  );
+  return cleaned.replaceAll(RegExp(r'\s+'), ' ').trim();
+}
+
+String? _joined(Object? value) {
+  if (value is! List) return _firstNonEmpty(value);
+  final parts = value
+      .whereType<String>()
+      .map((s) => s.trim())
+      .where((s) => s.isNotEmpty)
+      .toList(growable: false);
+  return parts.isEmpty ? null : parts.join(', ');
+}
+
+String? _firstNonEmpty(Object? a, [Object? b, Object? c]) {
+  for (final value in <Object?>[a, b, c]) {
+    if (value is String && value.trim().isNotEmpty) return value.trim();
+  }
+  return null;
 }
 
 T _enumByName<T extends Enum>(List<T> values, Object? name, T fallback) {

@@ -204,6 +204,27 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+            "searchVideos" -> {
+                val input = call.argument<String>("input")?.trim()
+                if (input.isNullOrBlank()) {
+                    result.error("YTDLP_ERROR", "A search query is required.", null)
+                    return
+                }
+                runEngine("YTDLP_SEARCH", result) {
+                    ensureEngine()
+                    val request = YoutubeDLRequest(input)
+                        .addOption("--flat-playlist")
+                        .addOption("--dump-single-json")
+                        .addOption("--no-warnings")
+                    val response = YoutubeDL.getInstance().execute(request)
+                    val out = response.out.trim()
+                    if (out.isEmpty()) {
+                        throw IOException("Search returned no data (exit ${response.exitCode}).")
+                    }
+                    out
+                }
+            }
+
             "download" -> {
                 val url = call.argument<String>("url")
                 val outDirPath = call.argument<String>("outDirPath")

@@ -941,11 +941,16 @@ class _LyricsPanel extends StatefulWidget {
 class _LyricsPanelState extends State<_LyricsPanel> {
   LyricController? _controller;
 
+  /// Show the clean, full lyrics by default; "Synced" is an optional view.
+  bool _showFull = true;
+
   @override
   void initState() {
     super.initState();
-    final synced = widget.result.synced;
-    if (synced != null && synced.trim().isNotEmpty) {
+    // The parser leaves `<mm:ss.cc>` word tags in the line text, so feed it
+    // canonical, words-only LRC. No timed lines means the plain view takes over.
+    final synced = normalizeSyncedLrc(widget.result.synced);
+    if (synced != null && synced.isNotEmpty) {
       // Feed lyrics straight from the player's own clock via a progress
       // source: flutter_lyric then samples the (interpolated) just_audio
       // position on every display frame while playing, so a line becomes
@@ -969,13 +974,35 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    if (controller != null) {
-      return LyricView(
-        controller: controller,
-        preset: _sonoraLyricPreset,
-        onLineTap: (line) => widget.player.seek(line.seekPosition),
-      );
-    }
+    // Always sanitize at display time: a dirty cached/plain value must never
+    // leak raw timestamps, and the helper is idempotent on clean text.
+    final plain = stripPlainTimestamps(widget.result.plain) ??
+        stripPlainTimestamps(widget.result.synced);
+    final hasPlain = plain != null && plain.trim().isNotEmpty;
+
+    // No synced text: the plain block is all we have (unchanged behaviour).
+    if (controller == null) return _plainLyrics(plain ?? '');
+
+    final syncedView = LyricView(
+      controller: controller,
+      preset: _sonoraLyricPreset,
+      onLineTap: (line) => widget.player.seek(line.seekPosition),
+    );
+    if (!hasPlain) return syncedView;
+
+    // Both views exist: default to clean full lyrics, offer a small toggle.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        _lyricsModeToggle(),
+        Expanded(child: _showFull ? _plainLyrics(plain) : syncedView),
+      ],
+    );
+  }
+
+  /// Selectable, timestamp-free full lyrics — reused for both inline and
+  /// fullscreen (transparent) surfaces.
+  Widget _plainLyrics(String text) {
     return Container(
       width: double.infinity,
       padding: widget.transparent ? EdgeInsets.zero : const EdgeInsets.all(16),
@@ -988,7 +1015,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
             ),
       child: SingleChildScrollView(
         child: SelectableText(
-          widget.result.plain ?? '',
+          text,
           style: TextStyle(
             color: widget.transparent ? Colors.white : SonoraColors.text,
             fontSize: widget.transparent ? 20 : 15,
@@ -998,6 +1025,38 @@ class _LyricsPanelState extends State<_LyricsPanel> {
           textAlign: widget.transparent ? TextAlign.center : TextAlign.start,
         ),
       ),
+    );
+  }
+
+  Widget _lyricsModeToggle() {
+    Widget button(String label, bool active) {
+      return TextButton(
+        onPressed:
+            active ? null : () => setState(() => _showFull = !_showFull),
+        style: TextButton.styleFrom(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+          minimumSize: Size.zero,
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        ),
+        child: Text(
+          label,
+          style: TextStyle(
+            color: active
+                ? SonoraColors.yellow
+                : (widget.transparent ? Colors.white70 : SonoraColors.muted),
+            fontSize: 12,
+            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+          ),
+        ),
+      );
+    }
+
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.end,
+      children: <Widget>[
+        button('Full lyrics', _showFull),
+        button('Synced', !_showFull),
+      ],
     );
   }
 }

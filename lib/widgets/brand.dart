@@ -437,8 +437,11 @@ class OperationProgressCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final label = switch (progress.phase) {
       ProgressPhase.idle => 'Waiting',
+      ProgressPhase.searching => 'Searching',
+      ProgressPhase.fetching => 'Fetching info',
       ProgressPhase.downloading => 'Downloading audio',
       ProgressPhase.converting => 'Converting',
+      ProgressPhase.finishing => 'Finishing touches',
       ProgressPhase.saving => 'Saving to library',
       ProgressPhase.done => 'Finished',
     };
