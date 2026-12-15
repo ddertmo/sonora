@@ -133,7 +133,31 @@ class AppUpdateService {
     IOSink? sink;
     try {
       final dir = await _temporaryDirectory();
-      output = File('${dir.path}/sonora-update.apk');
+      // The temp cache directory is not guaranteed to exist (it can be
+      // cleared while the app is away), and opening a file inside a
+      // missing directory is exactly the PathNotFoundException users hit
+      // on "Download and install". Recreate it, clear stale partial
+      // downloads from earlier attempts, and write this attempt to its
+      // own file so an overlapping retry can never truncate or delete
+      // the file another attempt is verifying.
+      await dir.create(recursive: true);
+      try {
+        await for (final entity in dir.list()) {
+          if (entity is File &&
+              entity.path.split('/').last.startsWith('sonora-update')) {
+            try {
+              await entity.delete();
+            } catch (_) {
+              // Best-effort cleanup of stale partial downloads.
+            }
+          }
+        }
+      } catch (_) {
+        // Listing is best-effort; the download below reports real errors.
+      }
+      output = File(
+        '${dir.path}/sonora-update-${DateTime.now().microsecondsSinceEpoch}.apk',
+      );
       final request =
           await client.getUrl(Uri.parse(sonoraApkUrl)).timeout(networkTimeout);
       request.headers.set(HttpHeaders.userAgentHeader, 'Sonora/1.0.0');
@@ -165,6 +189,11 @@ class AppUpdateService {
           (info.size > 0 && received != info.size) ||
           (declared > 0 && received != declared)) {
         throw const AppUpdateException('Download was incomplete.');
+      }
+      if (!await output.exists()) {
+        throw const AppUpdateException(
+          'Downloaded update file is missing. Please try downloading again.',
+        );
       }
       if (info.sha256.isNotEmpty) {
         final digest = await crypto.sha256.bind(output.openRead()).first;
