@@ -287,7 +287,7 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
             CircularProgressIndicator(),
             SizedBox(height: 12),
             Text(
-              'Preparing the download engine…',
+              'Searching YouTube…',
               style: TextStyle(color: SonoraColors.muted, fontSize: 12),
             ),
           ],
@@ -346,8 +346,12 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
         child: Row(
           children: <Widget>[
             ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(width: 52, height: 52, child: _videoArtwork(video)),
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 112,
+                height: 63,
+                child: _videoArtwork(video),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -356,15 +360,17 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                 children: <Widget>[
                   Text(
                     video.title,
-                    maxLines: 1,
+                    maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14,
                       fontWeight: FontWeight.w700,
+                      height: 1.25,
                     ),
                   ),
+                  const SizedBox(height: 3),
                   Text(
-                    video.uploader,
+                    video.displayArtist,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
@@ -372,14 +378,16 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
                       fontSize: 12.5,
                     ),
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    video.durationLabel,
-                    style: const TextStyle(
-                      color: SonoraColors.muted,
-                      fontSize: 11.5,
+                  if (video.durationSeconds > 0) ...<Widget>[
+                    const SizedBox(height: 4),
+                    Text(
+                      video.durationLabel,
+                      style: const TextStyle(
+                        color: SonoraColors.muted,
+                        fontSize: 11.5,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
               ),
             ),
@@ -401,6 +409,10 @@ class _DiscoverScreenState extends State<DiscoverScreen> {
       url,
       fit: BoxFit.cover,
       errorBuilder: (_, _, _) => fallback,
+      loadingBuilder: (context, child, progress) {
+        if (progress == null) return child;
+        return ColoredBox(color: SonoraColors.surfaceAlt, child: Center(child: fallback));
+      },
     );
   }
 

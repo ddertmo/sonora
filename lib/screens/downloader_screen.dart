@@ -37,6 +37,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
   bool _nameEdited = false;
   bool _artistEdited = false;
   bool _canceling = false;
+  bool _finishing = false;
   bool _fetchLyrics = true;
   AudioFormat _format = AudioFormat.mp3;
   int _bitrate = 320;
@@ -91,8 +92,12 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
       _nameController.text = suggested;
     }
     if (!_artistEdited) {
-      final artist = info?.uploader ?? '';
-      if (artist.isNotEmpty) _artistController.text = artist;
+      final artist = info?.displayArtist ?? '';
+      if (artist.isNotEmpty &&
+          artist != 'Unknown artist' &&
+          artist != _artistController.text) {
+        _artistController.text = artist;
+      }
     }
   }
 
@@ -140,9 +145,14 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 
     final finished = await job.done;
     if (!mounted) return;
+    // The file is saved, but lyrics are looked up after the job completes.
+    // Show the finishing step so this wait does not look frozen to the user.
+    setState(() => _finishing = true);
     // Look up lyrics before consuming the alert so the automatic lookup also
     // runs when the global shell grabs the completion alert first.
     final lyrics = await _prefetchLyricsIfRequested(finished.finishedTrack);
+    if (!mounted) return;
+    setState(() => _finishing = false);
     final alert = manager.takeAlert(finished.id);
     if (alert == null) return;
     await _presentAlert(alert, lyrics: lyrics);
@@ -367,6 +377,17 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                         : myJob.progress,
                     canceling: _canceling,
                     onCancel: _canceling ? null : _cancel,
+                    steps: myJob.type == JobType.download ? downloadSteps : null,
+                    currentStep: myJob.currentStep,
+                  ),
+                  const SizedBox(height: 12),
+                ],
+                if (_finishing) ...<Widget>[
+                  const JobProgressCard(
+                    label: 'Adding lyrics, cover & tags…',
+                    progress: 0.97,
+                    steps: downloadSteps,
+                    currentStep: 4,
                   ),
                   const SizedBox(height: 12),
                 ],
@@ -539,7 +560,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  info.uploader,
+                  info.displayArtist,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
@@ -547,25 +568,27 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                     fontSize: 11.5,
                   ),
                 ),
-                const SizedBox(height: 6),
-                Row(
-                  children: <Widget>[
-                    const Icon(
-                      Icons.schedule_rounded,
-                      size: 13,
-                      color: SonoraColors.yellow,
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      info.durationLabel,
-                      style: const TextStyle(
+                if (info.durationSeconds > 0) ...<Widget>[
+                  const SizedBox(height: 6),
+                  Row(
+                    children: <Widget>[
+                      const Icon(
+                        Icons.schedule_rounded,
+                        size: 13,
                         color: SonoraColors.yellow,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
                       ),
-                    ),
-                  ],
-                ),
+                      const SizedBox(width: 4),
+                      Text(
+                        info.durationLabel,
+                        style: const TextStyle(
+                          color: SonoraColors.yellow,
+                          fontSize: 11,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
               ],
             ),
           ),

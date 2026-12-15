@@ -320,5 +320,31 @@ void main() {
         'Converting to MP3…',
       );
     });
+
+    test('every phase has a readable label', () {
+      for (final phase in ProgressPhase.values) {
+        expect(
+          friendlyPhaseLabel(
+            OperationProgress(phase: phase, fraction: 0),
+            AudioFormat.mp3,
+          ),
+          isNotEmpty,
+        );
+      }
+    });
+  });
+
+  group('Download step mapping', () {
+    test('phases map to ordered, monotonic step indexes', () {
+      expect(downloadSteps.length, 6);
+      expect(downloadStepIndex(ProgressPhase.idle), -1);
+      expect(downloadStepIndex(ProgressPhase.searching), 0);
+      expect(downloadStepIndex(ProgressPhase.fetching), 1);
+      expect(downloadStepIndex(ProgressPhase.downloading), 2);
+      expect(downloadStepIndex(ProgressPhase.converting), 3);
+      expect(downloadStepIndex(ProgressPhase.finishing), 4);
+      expect(downloadStepIndex(ProgressPhase.saving), 5);
+      expect(downloadStepIndex(ProgressPhase.done), downloadSteps.length);
+    });
   });
 }
