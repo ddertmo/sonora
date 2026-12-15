@@ -95,8 +95,8 @@ jobs:
       # carried x86_64 (~70MB) + armeabi-v7a (~68MB) native libs Sonora
       # never uses (~219MB total). Publishing only the arm64 split drops
       # the download to ~75MB and installed size with it. The arm64
-      // split's real versionCode is build-number + 2000, which the
-      // version.json step below publishes from the APK itself.
+      # split's real versionCode is build-number + 2000, which the
+      # version.json step below publishes from the APK itself.
       - name: Build release APK (arm64)
         run: |
           flutter build apk --release --split-per-abi \
