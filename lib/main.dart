@@ -14,9 +14,13 @@ Future<void> main() async {
     // Ongoing while playing: the playback notification stays pinned in
     // the shade (and QS media controls stay attached) until pause/stop,
     // instead of being swipe-dismissible and vanishing mid-playback.
-    // androidStopForegroundOnPause still removes it when paused.
+    // androidStopForegroundOnPause: false keeps the media service (and
+    // its QS/lock-screen playback tile) alive while PAUSED too — like
+    // other music apps, whose tile stays visible with a play button
+    // after pausing. With true, pausing removed the tile entirely.
+    // Clearing the queue/stopping playback still removes it.
     androidNotificationOngoing: true,
-    androidStopForegroundOnPause: true,
+    androidStopForegroundOnPause: false,
   );
   final services = await SonoraServices.create();
   runApp(SonoraApp(services: services));
