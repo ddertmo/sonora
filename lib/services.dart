@@ -87,7 +87,7 @@ class SonoraServices {
       lyrics: lyrics,
       jobManager: jobManager,
       audius: AudiusService(),
-      appUpdates: AppUpdateService(),
+      appUpdates: AppUpdateService(prefs: prefs),
     );
   }
 

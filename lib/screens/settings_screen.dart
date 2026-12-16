@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:android_file_picker/android_file_picker.dart';
 import 'package:file_picker/file_picker.dart';
@@ -27,9 +28,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
   String? _updateMessage;
   String _installedVersion = '';
   bool _checkingAppUpdate = false;
-  bool _downloadingAppUpdate = false;
-  double? _appUpdateProgress;
   AppUpdateInfo? _availableUpdate;
+  bool _downloadedUpdateReady = false;
   String? _appUpdateMessage;
 
   @override
@@ -49,22 +49,36 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _checkAppUpdate() async {
-    if (_checkingAppUpdate || _downloadingAppUpdate) return;
+    if (_checkingAppUpdate) return;
     setState(() {
       _checkingAppUpdate = true;
       _appUpdateMessage = null;
     });
     try {
-      final info =
-          await SonoraScope.of(context).appUpdates.checkForUpdate();
+      final services = SonoraScope.of(context);
+      final info = await services.appUpdates.checkForUpdate();
+      if (!mounted) return;
+      if (info == null) {
+        setState(() {
+          _availableUpdate = null;
+          _downloadedUpdateReady = false;
+          _appUpdateMessage = 'You are up to date.';
+        });
+        return;
+      }
+      // On restart, a verified file for this version skips the download.
+      final downloaded =
+          await services.appUpdates.verifiedDownloadedUpdate(info);
       if (!mounted) return;
       setState(() {
         _availableUpdate = info;
-        _appUpdateMessage = info == null
-            ? 'You are up to date.'
+        _downloadedUpdateReady = downloaded != null;
+        _appUpdateMessage = downloaded != null
+            ? 'Update downloaded. Ready to install.'
             : 'Update available: version ${info.versionName} '
-                '(${info.sizeLabel}). Tap download to install it.';
+                '(${info.sizeLabel}).';
       });
+      await _presentUpdateFlow(info, downloadedFile: downloaded);
     } on AppUpdateException catch (error) {
       if (!mounted) return;
       setState(() => _appUpdateMessage = error.message);
@@ -77,44 +91,258 @@ class _SettingsScreenState extends State<SettingsScreen> {
     }
   }
 
-  Future<void> _downloadAppUpdate() async {
+  /// Reopens the flow from the Settings card (also after the popup was
+  /// dismissed), reusing a verified download when one is ready.
+  Future<void> _openUpdatePopup() async {
     final info = _availableUpdate;
-    if (info == null || _downloadingAppUpdate || _checkingAppUpdate) return;
-    setState(() {
-      _downloadingAppUpdate = true;
-      _appUpdateProgress = null;
-      _appUpdateMessage = null;
-    });
-    try {
-      final services = SonoraScope.of(context);
-      final file = await services.appUpdates.downloadUpdate(
-        info,
-        onProgress: (progress) {
-          if (mounted) setState(() => _appUpdateProgress = progress);
-        },
-      );
-      final opened = await services.appUpdates.installUpdate(file);
-      if (!mounted) return;
-      setState(() {
-        _appUpdateMessage = opened
-            ? 'Installer opened. Tap Install to finish updating.'
-            : 'Could not open the installer.';
-      });
-    } on AppUpdateException catch (error) {
-      if (!mounted) return;
-      setState(() => _appUpdateMessage = error.message);
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _appUpdateMessage =
-          'Update download failed. Details are in Settings → Diagnostics.');
-    } finally {
-      if (mounted) {
-        setState(() {
-          _downloadingAppUpdate = false;
-          _appUpdateProgress = null;
-        });
-      }
+    if (info == null) return;
+    final services = SonoraScope.of(context);
+    File? downloaded;
+    if (_downloadedUpdateReady) {
+      downloaded = await services.appUpdates.verifiedDownloadedUpdate(info);
     }
+    if (!mounted) return;
+    setState(() => _downloadedUpdateReady = downloaded != null);
+    await _presentUpdateFlow(info, downloadedFile: downloaded);
+  }
+
+  Future<void> _presentUpdateFlow(
+    AppUpdateInfo info, {
+    File? downloadedFile,
+  }) async {
+    if (downloadedFile != null) {
+      await _showInstallPopup(info, downloadedFile);
+      return;
+    }
+    final file = await _showDownloadPopup(info);
+    if (!mounted || file == null) return;
+    setState(() => _downloadedUpdateReady = true);
+    await _showInstallPopup(info, file);
+  }
+
+  /// Shows "What's changed" with a Download button; returns the verified
+  /// file on success. Progress and errors live inside the dialog.
+  Future<File?> _showDownloadPopup(AppUpdateInfo info) {
+    final services = SonoraScope.of(context);
+    var downloading = false;
+    double? progress;
+    String? error;
+
+    return showDialog<File?>(
+      context: context,
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Update available'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _updateChangesContent(info),
+                if (downloading) ...<Widget>[
+                  const SizedBox(height: 14),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: LinearProgressIndicator(value: progress),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    progress == null
+                        ? 'Downloading update…'
+                        : 'Downloading update… ${(progress! * 100).round()}%',
+                    style: const TextStyle(
+                      color: SonoraColors.muted,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+                if (error != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: SonoraColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: downloading ? null : () => Navigator.of(context).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton.icon(
+              onPressed: downloading
+                  ? null
+                  : () async {
+                      setState(() {
+                        downloading = true;
+                        progress = null;
+                        error = null;
+                      });
+                      try {
+                        final file = await services.appUpdates.downloadUpdate(
+                          info,
+                          onProgress: (value) =>
+                              setState(() => progress = value),
+                        );
+                        if (context.mounted) Navigator.of(context).pop(file);
+                      } on AppUpdateException catch (failure) {
+                        setState(() {
+                          downloading = false;
+                          error = failure.message;
+                        });
+                      } catch (_) {
+                        setState(() {
+                          downloading = false;
+                          error = 'Download failed. Please try again.';
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.download_rounded, size: 18),
+              label: Text(downloading ? 'Downloading…' : 'Download'),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Shows the same changes/date content with an Install button. Failures
+  /// stay in the dialog with a visible error and an "Install again" button
+  /// that reuses the file (never re-downloads).
+  Future<void> _showInstallPopup(AppUpdateInfo info, File file) {
+    final services = SonoraScope.of(context);
+    var busy = false;
+    String? error;
+
+    return showDialog<void>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setState) => AlertDialog(
+          title: const Text('Ready to install'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                _updateChangesContent(info),
+                const SizedBox(height: 12),
+                const Text(
+                  'The update is downloaded and verified. Tap Install to open '
+                  'the system installer.',
+                  style: TextStyle(color: SonoraColors.muted, fontSize: 11.5),
+                ),
+                if (error != null) ...<Widget>[
+                  const SizedBox(height: 12),
+                  Text(
+                    error!,
+                    style: const TextStyle(
+                      color: SonoraColors.danger,
+                      fontSize: 12,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(),
+              child: const Text('Close'),
+            ),
+            FilledButton.icon(
+              onPressed: busy
+                  ? null
+                  : () async {
+                      setState(() {
+                        busy = true;
+                        error = null;
+                      });
+                      final opened = await services.appUpdates.installUpdate(file);
+                      if (!context.mounted) return;
+                      if (opened) {
+                        Navigator.of(context).pop();
+                        if (mounted) {
+                          setState(() => _appUpdateMessage =
+                              'Installer opened. Tap Install to finish updating.');
+                        }
+                      } else {
+                        setState(() {
+                          busy = false;
+                          error = 'Could not open the installer. '
+                              'Tap Install again to retry.';
+                        });
+                      }
+                    },
+              icon: const Icon(Icons.system_update_rounded, size: 18),
+              label: Text(
+                busy ? 'Opening…' : (error != null ? 'Install again' : 'Install'),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Shared "what changed" content for both the download and install popups.
+  Widget _updateChangesContent(AppUpdateInfo info) {
+    final changes = info.changes.isEmpty
+        ? const <String>['Bug fixes and improvements.']
+        : info.changes;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Text(
+          'Version ${info.versionName}'
+          '${info.sizeLabel.isNotEmpty ? ' · ${info.sizeLabel}' : ''}',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+        if (info.publishedAt != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            'Released ${_formatReleaseDate(info.publishedAt!)}',
+            style: const TextStyle(
+              color: SonoraColors.muted,
+              fontSize: 11.5,
+            ),
+          ),
+        ],
+        const SizedBox(height: 12),
+        const Text(
+          'What\'s changed',
+          style: TextStyle(fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        ...changes.map(
+          (change) => Padding(
+            padding: const EdgeInsets.only(bottom: 4),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                const Text('•  '),
+                Expanded(
+                  child: Text(change, style: const TextStyle(fontSize: 12.5)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  String _formatReleaseDate(DateTime publishedAt) {
+    final local = publishedAt.toLocal();
+    String two(int value) => value.toString().padLeft(2, '0');
+    return '${local.year.toString().padLeft(4, '0')}-${two(local.month)}-'
+        '${two(local.day)} ${two(local.hour)}:${two(local.minute)}';
   }
 
   Future<void> _loadVersion() async {
@@ -530,37 +758,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                       ),
                     ],
-                    if (_downloadingAppUpdate) ...<Widget>[
-                      const SizedBox(height: 12),
-                      ClipRRect(
-                        borderRadius: BorderRadius.circular(8),
-                        child: LinearProgressIndicator(
-                          minHeight: 6,
-                          value: _appUpdateProgress,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        _appUpdateProgress == null
-                            ? 'Downloading update…'
-                            : 'Downloading update… '
-                                '${(_appUpdateProgress! * 100).round()}%',
-                        style: const TextStyle(
-                          color: SonoraColors.muted,
-                          fontSize: 11.5,
-                        ),
-                      ),
-                    ],
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
                       runSpacing: 8,
                       children: <Widget>[
                         OutlinedButton.icon(
-                          onPressed: (_checkingAppUpdate ||
-                                  _downloadingAppUpdate)
-                              ? null
-                              : _checkAppUpdate,
+                          onPressed:
+                              _checkingAppUpdate ? null : _checkAppUpdate,
                           icon: const Icon(Icons.refresh_rounded, size: 18),
                           label: Text(
                             _checkingAppUpdate
@@ -570,16 +775,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ),
                         if (_availableUpdate != null)
                           FilledButton.icon(
-                            onPressed: (_checkingAppUpdate ||
-                                    _downloadingAppUpdate)
-                                ? null
-                                : _downloadAppUpdate,
+                            onPressed:
+                                _checkingAppUpdate ? null : _openUpdatePopup,
                             icon: const Icon(Icons.download_rounded, size: 18),
-                            label: Text(
-                              _downloadingAppUpdate
-                                  ? 'Downloading…'
-                                  : 'Download and install',
-                            ),
+                            label: Text(_downloadedUpdateReady
+                                ? 'Install update'
+                                : 'Download update'),
                           ),
                       ],
                     ),
