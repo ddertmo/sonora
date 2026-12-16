@@ -34,6 +34,22 @@ bool shouldReuseDownloadedUpdate(
       storedVersionCode == versionCode;
 }
 
+/// Pure decision for opening the dedicated Update page. A manual check always
+/// opens it; the automatic launch check only opens for a newer version that was
+/// never auto-shown before. Keeping this top-level makes the decision
+/// unit-testable without touching storage, time, or the network.
+bool shouldOpenUpdatePage({
+  required bool manual,
+  required int? latestVersionCode,
+  required int currentVersionCode,
+  int? lastAutoShownVersionCode,
+}) {
+  if (manual) return true;
+  if (latestVersionCode == null || latestVersionCode <= 0) return false;
+  if (latestVersionCode <= currentVersionCode) return false;
+  return latestVersionCode != lastAutoShownVersionCode;
+}
+
 class AppUpdateInfo {
   const AppUpdateInfo({
     required this.versionName,
@@ -110,6 +126,8 @@ class AppUpdateService {
   static const String updateFileName = 'sonora-update.apk';
   static const String downloadedPathKey = 'sonora.update.downloaded_path';
   static const String downloadedVersionKey = 'sonora.update.downloaded_version';
+  static const String lastAutoShownVersionKey =
+      'sonora.update.last_auto_shown_version_code';
 
   final HttpClient Function() _httpClientFactory;
   final Future<Directory> Function() _temporaryDirectory;
@@ -190,9 +208,10 @@ class AppUpdateService {
     }
   }
 
-  /// Returns update info when the published build is newer than the
-  /// installed one, or null when already up to date.
-  Future<AppUpdateInfo?> checkForUpdate() async {
+  /// Fetches and parses the published version metadata unconditionally. The
+  /// dedicated Update page needs the latest name/date/notes even when the app
+  /// is already up to date, so it uses this instead of [checkForUpdate].
+  Future<AppUpdateInfo> fetchLatestUpdate() async {
     final client = _httpClientFactory();
     try {
       final request =
@@ -210,15 +229,43 @@ class AppUpdateService {
       if (decoded is! Map) {
         throw const AppUpdateException('Unexpected update response.');
       }
-      final info = AppUpdateInfo.fromJson(Map<String, dynamic>.from(decoded));
-      final current = await currentVersionCode();
-      return info.versionCode > current ? info : null;
+      return AppUpdateInfo.fromJson(Map<String, dynamic>.from(decoded));
     } on AppUpdateException {
       rethrow;
     } catch (error) {
       throw AppUpdateException('Could not check for updates: $error');
     } finally {
       client.close(force: true);
+    }
+  }
+
+  /// Returns update info when the published build is newer than the
+  /// installed one, or null when already up to date.
+  Future<AppUpdateInfo?> checkForUpdate() async {
+    final info = await fetchLatestUpdate();
+    final current = await currentVersionCode();
+    return info.versionCode > current ? info : null;
+  }
+
+  /// The version code whose release was last shown by the automatic launch
+  /// check; null when none was recorded yet.
+  Future<int?> lastAutoShownVersionCode() async {
+    try {
+      final prefs = await _preferences;
+      return prefs.getInt(lastAutoShownVersionKey);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Remembers that [code] was auto-shown so later launches never re-open it.
+  Future<void> markUpdateAutoShown(int code) async {
+    if (code <= 0) return;
+    try {
+      final prefs = await _preferences;
+      await prefs.setInt(lastAutoShownVersionKey, code);
+    } catch (_) {
+      // Best-effort persistence: a failed write must not interrupt launch.
     }
   }
 

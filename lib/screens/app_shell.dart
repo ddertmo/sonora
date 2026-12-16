@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../app_scope.dart';
+import '../app_update_service.dart';
 import '../job_manager.dart';
 import '../models.dart';
 import '../screens/converter_screen.dart';
@@ -12,6 +13,7 @@ import '../screens/downloader_screen.dart';
 import '../screens/home_screen.dart';
 import '../screens/library_screen.dart';
 import '../screens/settings_screen.dart';
+import '../screens/update_screen.dart';
 import '../theme.dart';
 import '../widgets/brand.dart';
 import '../widgets/job_bar.dart';
@@ -29,6 +31,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   int _index = 0;
   JobManager? _jobs;
   bool _presentingAlert = false;
+  bool _autoUpdateChecked = false;
 
   @override
   void initState() {
@@ -39,6 +42,12 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_autoUpdateChecked) {
+      _autoUpdateChecked = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _maybeAutoOpenUpdatePage();
+      });
+    }
     final jobs = SonoraScope.of(context).jobManager;
     if (_jobs == jobs) return;
     _jobs?.removeListener(_onJobsChanged);
@@ -57,6 +66,45 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) _onJobsChanged();
+  }
+
+  /// Silent launch check: opens the full-screen Update page once for a newer
+  /// version that was never auto-shown. Any failure is swallowed so a bad
+  /// connection never interrupts startup.
+  Future<void> _maybeAutoOpenUpdatePage() async {
+    try {
+      final updates = SonoraScope.of(context).appUpdates;
+      final latest = await updates.fetchLatestUpdate();
+      final current = await updates.currentVersionCode();
+      final lastShown = await updates.lastAutoShownVersionCode();
+      if (!shouldOpenUpdatePage(
+        manual: false,
+        latestVersionCode: latest.versionCode,
+        currentVersionCode: current,
+        lastAutoShownVersionCode: lastShown,
+      )) {
+        return;
+      }
+      if (!mounted) return;
+      // Mark before pushing: if the user leaves the app on this page, the
+      // next launch must not open the same version again.
+      await updates.markUpdateAutoShown(latest.versionCode);
+      final downloaded = await updates.verifiedDownloadedUpdate(latest);
+      final installedLabel = await updates.currentVersionLabel();
+      if (!mounted) return;
+      await Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => UpdateScreen(
+            latestInfo: latest,
+            installedVersionLabel: installedLabel,
+            currentVersionCode: current,
+            downloadedFile: downloaded,
+          ),
+        ),
+      );
+    } catch (_) {
+      // Deliberately silent — no dialog, snackbar, or interrupted launch.
+    }
   }
 
   void _select(int index) {
