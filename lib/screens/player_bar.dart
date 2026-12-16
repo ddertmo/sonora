@@ -85,12 +85,22 @@ class _PlayerBarState extends State<PlayerBar> {
                     final playing = snapshot.data?.playing ?? player.isPlaying;
                     return IconButton(
                       onPressed: player.togglePlayPause,
-                      icon: Icon(
-                        playing
-                            ? Icons.pause_circle_filled_rounded
-                            : Icons.play_circle_fill_rounded,
-                        color: SonoraColors.yellow,
-                        size: 36,
+                      icon: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 200),
+                        switchInCurve: Curves.easeOutBack,
+                        switchOutCurve: Curves.easeIn,
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: ScaleTransition(scale: animation, child: child),
+                        ),
+                        child: Icon(
+                          playing
+                              ? Icons.pause_circle_filled_rounded
+                              : Icons.play_circle_fill_rounded,
+                          key: ValueKey<bool>(playing),
+                          color: SonoraColors.yellow,
+                          size: 36,
+                        ),
                       ),
                       visualDensity: VisualDensity.compact,
                       tooltip: playing ? 'Pause' : 'Play',

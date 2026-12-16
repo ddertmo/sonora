@@ -192,9 +192,9 @@ class _UpdateScreenState extends State<UpdateScreen> {
   }
 
   List<Widget> _changeRows(AppUpdateInfo info) {
-    final changes = info.changes.isEmpty
-        ? const <String>['Bug fixes and improvements.']
-        : info.changes;
+    // Defence in depth: even a directly-constructed info must never render the
+    // generic placeholder or console noise from an old release.
+    final changes = cleanUpdateChanges(info.changes);
     return <Widget>[
       ...changes.map(
         (change) => Padding(
@@ -269,6 +269,8 @@ class _UpdateScreenState extends State<UpdateScreen> {
         ? 'Couldn\'t check for updates'
         : (_hasUpdate ? 'Update available' : 'You\'re up to date');
     final primaryAction = _primaryAction();
+    final changeRows =
+        _latestInfo == null ? <Widget>[] : _changeRows(_latestInfo!);
 
     return PopScope(
       canPop: !_downloading && !_installing,
@@ -312,10 +314,20 @@ class _UpdateScreenState extends State<UpdateScreen> {
                   ],
                 ),
               ),
-              if (_latestInfo != null) ...<Widget>[
+              if (changeRows.isNotEmpty) ...<Widget>[
                 const SizedBox(height: 20),
                 const SectionHeader(title: 'What\'s changed'),
-                ..._changeRows(_latestInfo!),
+                ...changeRows,
+              ] else if (_hasUpdate) ...<Widget>[
+                const SizedBox(height: 16),
+                const Text(
+                  'No details were included with this update.',
+                  style: TextStyle(
+                    color: SonoraColors.muted,
+                    fontSize: 13,
+                    height: 1.35,
+                  ),
+                ),
               ],
               if (errorMessage != null) ...<Widget>[
                 const SizedBox(height: 16),

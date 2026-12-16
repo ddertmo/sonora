@@ -22,6 +22,14 @@ Future<void> main() async {
     // Clearing the queue/stopping playback still removes it.
     androidNotificationOngoing: true,
     androidStopForegroundOnPause: false,
+    // Android's media session/SystemUI owns the playback card's progress and
+    // icon animation; the app can only supply its tint and ready-to-show
+    // artwork. Preload a downscaled cover so the card never opens blank, and
+    // tint it Sonora yellow while the track metadata drives its progress.
+    notificationColor: SonoraColors.yellow,
+    preloadArtwork: true,
+    artDownscaleWidth: 512,
+    artDownscaleHeight: 512,
   );
   final services = await SonoraServices.create();
   runApp(SonoraApp(services: services));
