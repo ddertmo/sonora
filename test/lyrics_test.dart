@@ -482,4 +482,60 @@ lines:
       );
     });
   });
+
+  group('Synthesized synced lyrics', () {
+    String textOf(String line) => line.replaceFirst(RegExp(r'^\[[^\]]+\]'), '');
+
+    int stampMs(String line) {
+      final match = RegExp(r'^\[(\d+):(\d+)\.(\d+)\]').firstMatch(line)!;
+      return int.parse(match.group(1)!) * 60000 +
+          int.parse(match.group(2)!) * 1000 +
+          int.parse(match.group(3)!) * 10;
+    }
+
+    test('keeps every line with increasing stamps inside the duration', () {
+      final lrc = synthesizeSyncedLrc('One\nTwo\nThree\nFour', 200)!;
+      final lines = lrc.split('\n');
+      expect(lines.length, 4);
+      expect(lines.map(textOf), ['One', 'Two', 'Three', 'Four']);
+
+      final stamps = lines.map(stampMs).toList();
+      expect(stamps.first, lessThan(5000));
+      for (var i = 1; i < stamps.length; i++) {
+        expect(stamps[i], greaterThan(stamps[i - 1]));
+      }
+      expect(stamps.last, lessThan(200000));
+
+      // The generated text is real, parseable LRC for the synced controller.
+      expect(LyricDocument.parse(lrc).lines.length, 4);
+    });
+
+    test('a single line lands at the start', () {
+      expect(synthesizeSyncedLrc('Only line', 180), '[00:00.00]Only line');
+    });
+
+    test('null for empty input or unknown duration', () {
+      expect(synthesizeSyncedLrc(null, 180), isNull);
+      expect(synthesizeSyncedLrc('', 180), isNull);
+      expect(synthesizeSyncedLrc('   \n\n ', 180), isNull);
+      expect(synthesizeSyncedLrc('One\nTwo', 0), isNull);
+      expect(synthesizeSyncedLrc('One\nTwo', -5), isNull);
+    });
+
+    test('strips dirty timestamps before spacing lines', () {
+      final lrc = synthesizeSyncedLrc(
+        '[00:01.00]One\n[00:05.00]Two\n[00:09.00]Three',
+        60,
+      )!;
+      final lines = lrc.split('\n');
+      expect(lines.length, 3);
+      expect(lines.map(textOf), ['One', 'Two', 'Three']);
+      expect(stampMs(lines.last), lessThan(60000));
+    });
+
+    test('null when lines cannot be spaced within the duration', () {
+      final plain = List.generate(500, (i) => 'Line $i').join('\n');
+      expect(synthesizeSyncedLrc(plain, 2), isNull);
+    });
+  });
 }

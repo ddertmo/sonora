@@ -442,6 +442,34 @@ String _lrcStamp(int milliseconds) {
   return '$minutes:$seconds.$centis';
 }
 
+/// Builds evenly-timed LRC from plain lyrics when a track has no real synced
+/// text. Lines are spread across [durationSeconds] so the synced view can
+/// highlight them just like genuine LRC. Returns null when there is no text,
+/// the duration is unknown, or the lines cannot be spaced at least one
+/// centisecond apart (callers then keep the plain view). Display-time only:
+/// synthesized text is never written back into the result or cache.
+String? synthesizeSyncedLrc(String? plain, int durationSeconds) {
+  final cleaned = stripPlainTimestamps(plain);
+  if (cleaned == null || durationSeconds <= 0) return null;
+  final lines = <String>[];
+  for (final line in cleaned.split('\n')) {
+    final text = line.trim();
+    if (text.isNotEmpty) lines.add(text);
+  }
+  if (lines.isEmpty) return null;
+
+  // Centisecond steps guarantee strictly increasing stamps after _lrcStamp
+  // (which truncates to centiseconds) and keep the last line before the end.
+  final stepCs = (durationSeconds * 100) ~/ lines.length;
+  if (stepCs < 1) return null;
+
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    out.add('[${_lrcStamp(i * stepCs * 10)}]${lines[i]}');
+  }
+  return out.join('\n');
+}
+
 /// Converts an LRCLIB Lyricsfile (YAML) into enhanced LRC text, keeping
 /// word-level timings as `<mm:ss.cc>` tags when the per-word text joins
 /// back to the line text (otherwise the line is emitted plain, like

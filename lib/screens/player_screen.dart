@@ -415,6 +415,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
           ),
           result: result,
           player: player,
+          durationSeconds: track.durationMs > 0
+              ? (track.durationMs / 1000).round()
+              : 0,
           transparent: true,
         );
       },
@@ -644,6 +647,8 @@ class _PlayerScreenState extends State<PlayerScreen> {
             ),
             result: result,
             player: SonoraScope.of(context).player,
+            durationSeconds:
+                track.durationMs > 0 ? (track.durationMs / 1000).round() : 0,
           );
         },
       ),
@@ -927,11 +932,13 @@ class _LyricsPanel extends StatefulWidget {
     super.key,
     required this.result,
     required this.player,
+    required this.durationSeconds,
     this.transparent = false,
   });
 
   final LyricsResult result;
   final PlayerService player;
+  final int durationSeconds;
   final bool transparent;
 
   @override
@@ -941,15 +948,30 @@ class _LyricsPanel extends StatefulWidget {
 class _LyricsPanelState extends State<_LyricsPanel> {
   LyricController? _controller;
 
-  /// Show the clean, full lyrics by default; "Synced" is an optional view.
-  bool _showFull = true;
+  /// Track duration in seconds for synthesizing timing when only plain
+  /// lyrics were found. Falls back to the result/player duration when the
+  /// caller does not know it.
+  int get _durationSeconds {
+    var seconds = widget.durationSeconds;
+    if (seconds <= 0) seconds = widget.result.durationSeconds;
+    if (seconds <= 0) seconds = widget.player.player.duration?.inSeconds ?? 0;
+    return seconds;
+  }
 
   @override
   void initState() {
     super.initState();
     // The parser leaves `<mm:ss.cc>` word tags in the line text, so feed it
-    // canonical, words-only LRC. No timed lines means the plain view takes over.
-    final synced = normalizeSyncedLrc(widget.result.synced);
+    // canonical, words-only LRC. Real synced lyrics keep their existing path.
+    var synced = normalizeSyncedLrc(widget.result.synced);
+    if (synced == null || synced.isEmpty) {
+      // No synced source anywhere: if the duration is known, spread the plain
+      // lines evenly so they highlight like real synced lyrics. Otherwise the
+      // plain block below is the only safe view.
+      final plain = stripPlainTimestamps(widget.result.plain) ??
+          stripPlainTimestamps(widget.result.synced);
+      synced = synthesizeSyncedLrc(plain, _durationSeconds);
+    }
     if (synced != null && synced.isNotEmpty) {
       // Feed lyrics straight from the player's own clock via a progress
       // source: flutter_lyric then samples the (interpolated) just_audio
@@ -974,29 +996,17 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   Widget build(BuildContext context) {
     final controller = _controller;
-    // Always sanitize at display time: a dirty cached/plain value must never
-    // leak raw timestamps, and the helper is idempotent on clean text.
-    final plain = stripPlainTimestamps(widget.result.plain) ??
-        stripPlainTimestamps(widget.result.synced);
-    final hasPlain = plain != null && plain.trim().isNotEmpty;
+    if (controller == null) {
+      // No synced text and no duration to synthesize from: clean plain lyrics.
+      final plain = stripPlainTimestamps(widget.result.plain) ??
+          stripPlainTimestamps(widget.result.synced);
+      return _plainLyrics(plain ?? '');
+    }
 
-    // No synced text: the plain block is all we have (unchanged behaviour).
-    if (controller == null) return _plainLyrics(plain ?? '');
-
-    final syncedView = LyricView(
+    return LyricView(
       controller: controller,
       preset: _sonoraLyricPreset,
       onLineTap: (line) => widget.player.seek(line.seekPosition),
-    );
-    if (!hasPlain) return syncedView;
-
-    // Both views exist: default to clean full lyrics, offer a small toggle.
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: <Widget>[
-        _lyricsModeToggle(),
-        Expanded(child: _showFull ? _plainLyrics(plain) : syncedView),
-      ],
     );
   }
 
@@ -1025,38 +1035,6 @@ class _LyricsPanelState extends State<_LyricsPanel> {
           textAlign: widget.transparent ? TextAlign.center : TextAlign.start,
         ),
       ),
-    );
-  }
-
-  Widget _lyricsModeToggle() {
-    Widget button(String label, bool active) {
-      return TextButton(
-        onPressed:
-            active ? null : () => setState(() => _showFull = !_showFull),
-        style: TextButton.styleFrom(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
-          minimumSize: Size.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            color: active
-                ? SonoraColors.yellow
-                : (widget.transparent ? Colors.white70 : SonoraColors.muted),
-            fontSize: 12,
-            fontWeight: active ? FontWeight.w700 : FontWeight.w500,
-          ),
-        ),
-      );
-    }
-
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.end,
-      children: <Widget>[
-        button('Full lyrics', _showFull),
-        button('Synced', !_showFull),
-      ],
     );
   }
 }
