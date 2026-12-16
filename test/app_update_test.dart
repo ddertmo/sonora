@@ -145,4 +145,133 @@ void main() {
       expect(prefs.getInt(AppUpdateService.downloadedVersionKey), isNull);
     });
   });
+
+  group('shouldOpenUpdatePage', () {
+    test('auto-opens a newer version that was never shown', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 43,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isTrue,
+      );
+    });
+
+    test('auto-opens a newer version last shown in an older release', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 43,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: 41,
+        ),
+        isTrue,
+      );
+    });
+
+    test('does not auto-open the same version twice', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 43,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: 43,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not auto-open when up to date or already newer', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 42,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 41,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isFalse,
+      );
+    });
+
+    test('does not auto-open without a valid latest version', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: null,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldOpenUpdatePage(
+          manual: false,
+          latestVersionCode: 0,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isFalse,
+      );
+    });
+
+    test('manual check always opens the page', () {
+      expect(
+        shouldOpenUpdatePage(
+          manual: true,
+          latestVersionCode: 42,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: 42,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldOpenUpdatePage(
+          manual: true,
+          latestVersionCode: 43,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: 43,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldOpenUpdatePage(
+          manual: true,
+          latestVersionCode: null,
+          currentVersionCode: 42,
+          lastAutoShownVersionCode: null,
+        ),
+        isTrue,
+      );
+    });
+  });
+
+  group('auto-shown version persistence', () {
+    test('stores and reads the last auto-shown version code', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final service = AppUpdateService(prefs: prefs);
+      expect(await service.lastAutoShownVersionCode(), isNull);
+      await service.markUpdateAutoShown(43);
+      expect(await service.lastAutoShownVersionCode(), 43);
+    });
+
+    test('ignores invalid version codes', () async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final prefs = await SharedPreferences.getInstance();
+      final service = AppUpdateService(prefs: prefs);
+      await service.markUpdateAutoShown(0);
+      expect(await service.lastAutoShownVersionCode(), isNull);
+    });
+  });
 }
