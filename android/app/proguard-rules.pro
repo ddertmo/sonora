@@ -4,3 +4,10 @@
 -keep class com.fasterxml.jackson.** { *; }
 -dontwarn org.apache.commons.compress.**
 -dontwarn com.fasterxml.jackson.**
+
+# audio_service / just_audio_background: media session components are named
+# in the manifest and notification icons are resolved at runtime.
+-keep class com.ryanheise.audioservice.** { *; }
+-keep interface com.ryanheise.audioservice.** { *; }
+-keep class androidx.media.** { *; }
+-dontwarn androidx.media.**
