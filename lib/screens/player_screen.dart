@@ -42,7 +42,12 @@ void openPlayerScreen(BuildContext context) {
   );
 }
 
-final LyricPreset _sonoraLyricPreset = LyricPresets.aurora.copyWith(
+// Apple Music's proven preset supplies the motion the player needs while
+// playing: staggered line scroll, a karaoke highlight that fills word by word,
+// word lift/float and countdown dots in long gaps. Its `simulateTiming` splits
+// plain LRC into words so karaoke works even without word-level timestamps.
+// Only the look is overridden to Sonora's yellow/white centred style.
+final LyricPreset _sonoraLyricPreset = LyricPresets.appleMusic.copyWith(
   highlight: const LyricHighlight.solid(SonoraColors.yellow, tailFadeWidth: 22),
   activeTextStyle: const TextStyle(
     fontSize: 27,
@@ -56,6 +61,10 @@ final LyricPreset _sonoraLyricPreset = LyricPresets.aurora.copyWith(
     height: 1.4,
   ),
   lineSpacing: 24,
+  textAlign: TextAlign.center,
+  contentAlignment: LyricContentAlignment.center,
+  activeAnchor: const LyricAnchor.fraction(0.5),
+  selectionAnchor: const LyricAnchor.fraction(0.5),
 );
 
 class PlayerScreen extends StatefulWidget {
@@ -688,10 +697,18 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 foregroundColor: SonoraColors.background,
                 fixedSize: const Size(74, 74),
               ),
-              icon: Icon(
-                playing
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
+              icon: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 200),
+                switchInCurve: Curves.easeOutBack,
+                switchOutCurve: Curves.easeIn,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: ScaleTransition(scale: animation, child: child),
+                ),
+                child: Icon(
+                  playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey<bool>(playing),
+                ),
               ),
               tooltip: playing ? 'Pause' : 'Play',
             );

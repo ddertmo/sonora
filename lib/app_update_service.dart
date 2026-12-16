@@ -50,6 +50,55 @@ bool shouldOpenUpdatePage({
   return latestVersionCode != lastAutoShownVersionCode;
 }
 
+final RegExp _bulletPattern = RegExp(r'^\s*[-*•]\s*');
+
+/// Cleans raw release-note lines into short, user-facing bullets.
+///
+/// CI derives these from PR/commit titles, which can carry conventional-commit
+/// prefixes, merge noise and console boilerplate. This is pure so it can be
+/// unit-tested, and it doubles as a guard against old published `version.json`
+/// files that still contain the generic placeholder.
+List<String> cleanUpdateChanges(Iterable<Object?> raw) {
+  const generic = <String>{
+    'bug fixes and improvements',
+    'bug fixes and improvements.',
+    'no user-facing changes detected.',
+    'no user-facing changes detected',
+  };
+  final noise = RegExp(
+    r'^(merge\b|chore(\([^)]*\))?:|ci(\([^)]*\))?:|'
+    r'docs(\([^)]*\))?:|style(\([^)]*\))?:|test(\([^)]*\))?:|'
+    r'opencode/task-|build repo:)',
+    caseSensitive: false,
+  );
+  final prefix = RegExp(
+    r'^(feat|fix|perf|refactor|build|revert)(\([^)]*\))?:\s*',
+    caseSensitive: false,
+  );
+  final cleaned = <String>[];
+  final seen = <String>{};
+  for (final item in raw) {
+    var text = (item?.toString() ?? '').trim();
+    text = text.replaceFirst(_bulletPattern, '').trim();
+    text = text.replaceFirst(prefix, '').trim();
+    text = text.replaceFirst(RegExp(r'\s*\(#\d+\)\s*$'), '').trim();
+    text = text
+        .replaceAllMapped(
+          RegExp(r'\[([^\]]+)\]\([^)]*\)'),
+          (match) => match.group(1) ?? '',
+        )
+        .replaceAll(RegExp(r'[`*_]'), '')
+        .trim();
+    if (text.isEmpty || text.length > 160) continue;
+    if (generic.contains(text.toLowerCase()) || noise.hasMatch(text)) continue;
+    final key = text.toLowerCase();
+    if (!seen.add(key)) continue;
+    cleaned.add('${text.substring(0, 1).toUpperCase()}${text.substring(1)}');
+    if (cleaned.length >= 15) break;
+  }
+  return List<String>.unmodifiable(cleaned);
+}
+
 class AppUpdateInfo {
   const AppUpdateInfo({
     required this.versionName,
@@ -69,17 +118,24 @@ class AppUpdateInfo {
   /// older version.json files keep working.
   final DateTime? publishedAt;
 
-  /// Human-readable commit subjects since the previous release; empty when
+  /// Clean, user-facing release-note bullets for this build; empty when
   /// absent so older version.json files keep working.
   final List<String> changes;
 
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
-    final changes = <String>[];
     final rawChanges = json['changes'];
-    if (rawChanges is List) {
-      for (final entry in rawChanges) {
-        final text = entry?.toString().trim() ?? '';
-        if (text.isNotEmpty) changes.add(text);
+    // A string is only a change list when it is newline-separated or
+    // bullet-prefixed; a stray single sentence is not release notes.
+    final fromString = rawChanges is String &&
+        (rawChanges.contains('\n') || _bulletPattern.hasMatch(rawChanges));
+    Iterable<Object?> entries = rawChanges is List
+        ? rawChanges
+        : (fromString ? rawChanges.split('\n') : const <Object>[]);
+    var changes = cleanUpdateChanges(entries);
+    if (changes.isEmpty) {
+      final notes = json['release_notes'] ?? json['notes'];
+      if (notes is String && notes.trim().isNotEmpty) {
+        changes = cleanUpdateChanges(notes.split('\n'));
       }
     }
     return AppUpdateInfo(

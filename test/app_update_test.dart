@@ -62,6 +62,70 @@ void main() {
     });
   });
 
+  group('cleanUpdateChanges', () {
+    test('drops generic placeholders and console noise', () {
+      expect(
+        cleanUpdateChanges(<Object?>[
+          'Bug fixes and improvements.',
+          'No user-facing changes detected.',
+          'chore: opencode task (49746906994)',
+          'Merge opencode/task-1',
+          'Build repo: ddertmo/sonora',
+          '  - Fixed the playback tile disappearing while paused  ',
+          '* Faster downloads',
+          '',
+          null,
+        ]),
+        <String>[
+          'Fixed the playback tile disappearing while paused',
+          'Faster downloads',
+        ],
+      );
+    });
+
+    test('strips commit prefixes, PR numbers and markdown', () {
+      expect(
+        cleanUpdateChanges(<Object?>[
+          'fix(lyrics): highlight lands on the exact beat (#42)',
+          '`Fixed` **artwork** loading on [the card](https://x.dev)',
+        ]),
+        <String>[
+          'Highlight lands on the exact beat',
+          'Fixed artwork loading on the card',
+        ],
+      );
+    });
+
+    test('dedupes case-insensitively and caps the list', () {
+      final cleaned = cleanUpdateChanges(
+        <Object?>[
+          ...List<String>.generate(30, (i) => 'Change number $i'),
+          'change NUMBER 0',
+        ],
+      );
+      expect(cleaned.length, 15);
+      expect(cleaned.first, 'Change number 0');
+    });
+
+    test('parses newline changes and release_notes fallback', () {
+      final fromString = AppUpdateInfo.fromJson(<String, dynamic>{
+        'changes': '- First fix\n- Second fix',
+      });
+      expect(fromString.changes, <String>['First fix', 'Second fix']);
+
+      final fromNotes = AppUpdateInfo.fromJson(<String, dynamic>{
+        'release_notes': '- Third fix\n- Fourth fix',
+      });
+      expect(fromNotes.changes, <String>['Third fix', 'Fourth fix']);
+
+      final notes = AppUpdateInfo.fromJson(<String, dynamic>{
+        'changes': 'Bug fixes and improvements.',
+        'notes': '- Real fix',
+      });
+      expect(notes.changes, <String>['Real fix']);
+    });
+  });
+
   group('shouldReuseDownloadedUpdate', () {
     test('reuses for an exact version match with a stored path', () {
       expect(
