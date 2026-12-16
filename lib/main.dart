@@ -11,6 +11,7 @@ Future<void> main() async {
   await JustAudioBackground.init(
     androidNotificationChannelId: 'com.sonora.app.playback',
     androidNotificationChannelName: 'Sonora playback',
+    androidNotificationIcon: 'mipmap/ic_launcher',
     // Ongoing while playing: the playback notification stays pinned in
     // the shade (and QS media controls stay attached) until pause/stop,
     // instead of being swipe-dismissible and vanishing mid-playback.
