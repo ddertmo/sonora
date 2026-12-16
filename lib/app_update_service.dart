@@ -5,6 +5,7 @@ import 'package:crypto/crypto.dart' as crypto;
 import 'package:flutter/services.dart';
 import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// In-app updater for Sonora, ported from OC Console Android: the CI build
 /// publishes `version.json` next to the APK in the rolling `apk-latest`
@@ -19,12 +20,28 @@ const String sonoraApkUrl =
 
 const MethodChannel _installerChannel = MethodChannel('sonora/installer');
 
+/// Pure decision: a stored download is only reusable for [versionCode] when a
+/// path was saved and the version codes match exactly. Keeping this top-level
+/// makes the decision unit-testable without touching storage or the network.
+bool shouldReuseDownloadedUpdate(
+  String? storedPath,
+  int storedVersionCode,
+  int versionCode,
+) {
+  return versionCode > 0 &&
+      storedPath != null &&
+      storedPath.isNotEmpty &&
+      storedVersionCode == versionCode;
+}
+
 class AppUpdateInfo {
   const AppUpdateInfo({
     required this.versionName,
     required this.versionCode,
     required this.sha256,
     required this.size,
+    this.publishedAt,
+    this.changes = const <String>[],
   });
 
   final String versionName;
@@ -32,7 +49,23 @@ class AppUpdateInfo {
   final String sha256;
   final int size;
 
+  /// UTC publish time from version.json; null when absent or malformed so
+  /// older version.json files keep working.
+  final DateTime? publishedAt;
+
+  /// Human-readable commit subjects since the previous release; empty when
+  /// absent so older version.json files keep working.
+  final List<String> changes;
+
   factory AppUpdateInfo.fromJson(Map<String, dynamic> json) {
+    final changes = <String>[];
+    final rawChanges = json['changes'];
+    if (rawChanges is List) {
+      for (final entry in rawChanges) {
+        final text = entry?.toString().trim() ?? '';
+        if (text.isNotEmpty) changes.add(text);
+      }
+    }
     return AppUpdateInfo(
       versionName: json['version_name']?.toString() ?? '',
       versionCode: int.tryParse('${json['version_code'] ?? ''}') ?? 0,
@@ -40,6 +73,8 @@ class AppUpdateInfo {
       size: json['size'] is num
           ? (json['size'] as num).toInt()
           : int.tryParse('${json['size'] ?? ''}') ?? 0,
+      publishedAt: DateTime.tryParse(json['published_at']?.toString() ?? ''),
+      changes: List<String>.unmodifiable(changes),
     );
   }
 
@@ -63,13 +98,29 @@ class AppUpdateService {
   AppUpdateService({
     HttpClient Function()? httpClientFactory,
     Future<Directory> Function()? temporaryDirectory,
+    SharedPreferences? prefs,
   })  : _httpClientFactory = httpClientFactory ?? HttpClient.new,
-        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory;
+        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
+        // ignore: prefer_initializing_formals
+        _prefs = prefs;
 
   static const Duration networkTimeout = Duration(seconds: 20);
 
+  /// One fixed filename; a service-level guard prevents overlapping writes.
+  static const String updateFileName = 'sonora-update.apk';
+  static const String downloadedPathKey = 'sonora.update.downloaded_path';
+  static const String downloadedVersionKey = 'sonora.update.downloaded_version';
+
   final HttpClient Function() _httpClientFactory;
   final Future<Directory> Function() _temporaryDirectory;
+  final SharedPreferences? _prefs;
+
+  bool _downloadInProgress = false;
+
+  Future<SharedPreferences> get _preferences async {
+    final injected = _prefs;
+    return injected ?? await SharedPreferences.getInstance();
+  }
 
   Future<int> currentVersionCode() async {
     try {
@@ -87,6 +138,55 @@ class AppUpdateService {
       return code > 0 ? '${info.version} ($code)' : info.version;
     } catch (_) {
       return '';
+    }
+  }
+
+  /// Verifies an existing file against the published metadata: it must exist,
+  /// match the declared size, and match the SHA-256 when one is published.
+  Future<bool> _verifyFile(File file, AppUpdateInfo info) async {
+    try {
+      if (!await file.exists()) return false;
+      if (info.size > 0 && await file.length() != info.size) return false;
+      if (info.sha256.isNotEmpty) {
+        final digest = await crypto.sha256.bind(file.openRead()).first;
+        if (digest.toString() != info.sha256) return false;
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Removes the remembered download path/version so a later tap re-downloads.
+  Future<void> clearDownloadedUpdate() async {
+    final prefs = await _preferences;
+    await prefs.remove(downloadedPathKey);
+    await prefs.remove(downloadedVersionKey);
+  }
+
+  /// Returns a previously downloaded, re-verified file for [info] when one is
+  /// stored for the exact same version. Stale/corrupt entries are cleared.
+  Future<File?> verifiedDownloadedUpdate(AppUpdateInfo info) async {
+    try {
+      final prefs = await _preferences;
+      final path = prefs.getString(downloadedPathKey);
+      final versionCode = prefs.getInt(downloadedVersionKey) ?? 0;
+      if (!shouldReuseDownloadedUpdate(path, versionCode, info.versionCode)) {
+        return null;
+      }
+      final file = File(path!);
+      if (await _verifyFile(file, info)) return file;
+      await clearDownloadedUpdate();
+      try {
+        await file.delete();
+      } catch (_) {
+        // Best-effort cleanup of a stale/corrupt file.
+      }
+      return null;
+    } catch (_) {
+      // A cleared app cache or unavailable preferences must never crash the
+      // "Check for updates" flow; treat it as "nothing to reuse".
+      return null;
     }
   }
 
@@ -122,24 +222,26 @@ class AppUpdateService {
     }
   }
 
-  /// Downloads the new APK to a temp file, verifying size and SHA-256
-  /// against [info] before returning it.
+  /// Downloads the new APK to one fixed temp file, verifying size and
+  /// SHA-256 against [info] before remembering and returning it. A guard
+  /// rejects overlapping downloads so the shared file cannot be truncated.
   Future<File> downloadUpdate(
     AppUpdateInfo info, {
     void Function(double? progress)? onProgress,
   }) async {
+    if (_downloadInProgress) {
+      throw const AppUpdateException(
+        'A download is already in progress. Please wait for it to finish.',
+      );
+    }
+    _downloadInProgress = true;
     final client = _httpClientFactory();
     File? output;
     IOSink? sink;
     try {
       final dir = await _temporaryDirectory();
-      // The temp cache directory is not guaranteed to exist (it can be
-      // cleared while the app is away), and opening a file inside a
-      // missing directory is exactly the PathNotFoundException users hit
-      // on "Download and install". Recreate it, clear stale partial
-      // downloads from earlier attempts, and write this attempt to its
-      // own file so an overlapping retry can never truncate or delete
-      // the file another attempt is verifying.
+      // The temp cache directory can be cleared while the app is away, so
+      // recreate it and drop stale sonora-update files before a new download.
       await dir.create(recursive: true);
       try {
         await for (final entity in dir.list()) {
@@ -155,9 +257,7 @@ class AppUpdateService {
       } catch (_) {
         // Listing is best-effort; the download below reports real errors.
       }
-      output = File(
-        '${dir.path}/sonora-update-${DateTime.now().microsecondsSinceEpoch}.apk',
-      );
+      output = File('${dir.path}/$updateFileName');
       final request =
           await client.getUrl(Uri.parse(sonoraApkUrl)).timeout(networkTimeout);
       request.headers.set(HttpHeaders.userAgentHeader, 'Sonora/1.0.0');
@@ -190,39 +290,41 @@ class AppUpdateService {
           (declared > 0 && received != declared)) {
         throw const AppUpdateException('Download was incomplete.');
       }
-      if (!await output.exists()) {
-        throw const AppUpdateException(
-          'Downloaded update file is missing. Please try downloading again.',
-        );
+      if (!await _verifyFile(output, info)) {
+        throw const AppUpdateException('Downloaded file failed verification.');
       }
-      if (info.sha256.isNotEmpty) {
-        final digest = await crypto.sha256.bind(output.openRead()).first;
-        if (digest.toString() != info.sha256) {
-          throw const AppUpdateException('Downloaded file failed verification.');
-        }
-      }
+      final prefs = await _preferences;
+      await prefs.setString(downloadedPathKey, output.path);
+      await prefs.setInt(downloadedVersionKey, info.versionCode);
       return output;
     } catch (error) {
       await sink?.close();
       try {
         await output?.delete();
       } catch (_) {
-        // Best-effort cleanup.
+        // Best-effort cleanup of a partial file.
       }
       if (error is AppUpdateException) rethrow;
       throw AppUpdateException('Update download failed: $error');
     } finally {
       client.close(force: true);
+      _downloadInProgress = false;
     }
   }
 
   /// Opens the system installer for a verified downloaded APK. The native
   /// side re-verifies package, version, and signing certificate first.
+  /// Returns false on any installer failure so the UI can show a visible
+  /// "Install again" action instead of silently doing nothing.
   Future<bool> installUpdate(File apk) async {
-    final ok = await _installerChannel.invokeMethod<bool>(
-      'installApk',
-      <String, String>{'path': apk.path},
-    );
-    return ok == true;
+    try {
+      final ok = await _installerChannel.invokeMethod<bool>(
+        'installApk',
+        <String, String>{'path': apk.path},
+      );
+      return ok == true;
+    } catch (_) {
+      return false;
+    }
   }
 }
