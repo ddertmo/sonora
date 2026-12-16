@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:audio_session/audio_session.dart';
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:just_audio_background/just_audio_background.dart';
@@ -18,12 +19,23 @@ class PlayerService extends ChangeNotifier {
     _stateSubscription = player.playerStateStream.listen((_) {
       notifyListeners();
     });
+    // A QS/notification play goes through audio_service ->
+    // just_audio_background, which calls the native ExoPlayer directly and
+    // skips the frontend AudioPlayer.play() that normally requests audio
+    // focus. Re-activate the session on every not-playing -> playing
+    // transition (any origin) so resuming from the media tile is audible.
+    _playingSubscription = player.playingStream.listen((playing) {
+      if (playing && !_wasPlaying) unawaited(_reactivateAudioSession());
+      _wasPlaying = playing;
+    });
   }
 
   final AudioPlayer player = AudioPlayer();
   final List<LibraryTrack> _queue = <LibraryTrack>[];
   StreamSubscription<int?>? _indexSubscription;
   StreamSubscription<PlayerState>? _stateSubscription;
+  StreamSubscription<bool>? _playingSubscription;
+  bool _wasPlaying = false;
 
   int _currentIndex = -1;
   bool _loading = false;
@@ -165,6 +177,19 @@ class PlayerService extends ChangeNotifier {
 
   Future<void> pause() => player.pause();
 
+  /// just_audio only requests Android audio focus from its frontend play()
+  /// (via AudioSession.setActive); the native player ignores focus itself.
+  /// The notification/QS play path bypasses that frontend call, so re-request
+  /// focus here. setActive(true) is idempotent, so in-app play is unaffected.
+  Future<void> _reactivateAudioSession() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.setActive(true);
+    } catch (_) {
+      // No audio session on this platform (e.g. desktop tests): ignore.
+    }
+  }
+
   Future<void> next() async {
     if (!player.hasNext) return;
     await player.seekToNext();
@@ -228,6 +253,7 @@ class PlayerService extends ChangeNotifier {
   void dispose() {
     _indexSubscription?.cancel();
     _stateSubscription?.cancel();
+    _playingSubscription?.cancel();
     player.dispose();
     super.dispose();
   }
