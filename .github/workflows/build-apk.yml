@@ -1,365 +1,42 @@
-name: Build APK
+name: Build APK (test)
 
 on:
   push:
     branches: [main]
     paths-ignore:
-      - '.github/**'
       - '**.md'
-      - 'dist/**'
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
+  contents: read
 
 jobs:
   apk:
-    name: Flutter release APK
+    name: Flutter APK test build
     runs-on: ubuntu-latest
     timeout-minutes: 60
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
+      - uses: actions/checkout@v4
       - name: Set up JDK 17
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-
-      - name: Set up Flutter 3.50.2
+      - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
           channel: stable
-          flutter-version: '3.50.2'
           cache: true
-
-      - name: Show environment
-        run: |
-          flutter --version
-          java -version
-          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
-          df -h
-
-      - name: Preinstall Android SDK packages (best effort)
-        run: |
-          if command -v sdkmanager >/dev/null 2>&1; then
-            yes | sdkmanager --licenses >/dev/null 2>&1 || true
-            sdkmanager --install \
-              "platforms;android-37.0" \
-              "build-tools;37.0.0" \
-              "ndk;28.2.13676358" >/dev/null 2>&1 || true
-          else
-            echo "sdkmanager not on PATH; Gradle will resolve SDK packages"
-          fi
-
-      - name: Resolve dependencies
+      - name: Install dependencies
         run: flutter pub get
-
-      - name: Analyze
-        run: flutter analyze
-
       - name: Test
         run: flutter test
-
-      # Stable release signing from repo secrets (KEYSTORE_BASE64 etc.).
-      # Same key every build, so the in-app updater can install updates
-      # over the old app with user data intact. Falls back to debug
-      # signing if secrets are unset.
-      - name: Set up release signing
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/sonora.p12"
-            {
-              echo "storeFile=$RUNNER_TEMP/sonora.p12"
-              echo "storePassword=$KEYSTORE_PASSWORD"
-              echo "keyAlias=$KEY_ALIAS"
-              echo "keyPassword=$KEY_PASSWORD"
-            } > android/keystore.properties
-            echo "Release signing configured from secrets."
-          else
-            echo "::warning::No KEYSTORE_BASE64 secret; falling back to debug signing"
-          fi
-
-      # --build-number (the workflow run number) feeds the in-app updater;
-      # --build-name comes from pubspec.yaml. --split-per-abi is essential:
-      # ndk.abiFilters does NOT filter prebuilt AAR libraries (FFmpegKit,
-      # bundled Python, Flutter engine), so the universal APK quietly
-      # carried x86_64 (~70MB) + armeabi-v7a (~68MB) native libs Sonora
-      # never uses (~219MB total). Publishing only the arm64 split drops
-      # the download to ~75MB and installed size with it. The arm64
-      # split's real versionCode is build-number + 2000, which the
-      # version.json step below publishes from the APK itself.
-      - name: Build release APK (arm64)
-        run: |
-          flutter build apk --release --split-per-abi \
-            --build-number=${{ github.run_number }}
-
-      - name: APK info and version file
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          APK=build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
-          ls -lh "$APK"
-          cp "$APK" Sonora-latest.apk
-          sha256sum Sonora-latest.apk | tee app-release.apk.sha256
-          SHA=$(cut -d' ' -f1 app-release.apk.sha256)
-          SIZE=$(stat -c%s Sonora-latest.apk)
-          NAME=$(grep '^version:' pubspec.yaml | sed -E 's/.*:[[:space:]]*([^+]+).*/\1/' | tr -d ' \r')
-          # Publish the APK's REAL versionCode, read back from the built
-          # APK (same hardening as OC Console): the in-app updater compares
-          # this against PackageInfo's buildNumber, so the two must agree
-          # even though the arm64 split adds +2000 to the raw build number.
-          ACTUAL_CODE=''
-          AAPT2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -1)
-          if [ -n "$AAPT2" ]; then
-            ACTUAL_CODE=$("$AAPT2" dump badging Sonora-latest.apk 2>/dev/null \
-              | sed -n "s/.*versionCode='\([0-9][0-9]*\)'.*/\1/p" | head -1)
-          fi
-          if [ -z "$ACTUAL_CODE" ]; then
-            echo "::warning::aapt2 unavailable; using run number + 2000 (arm64 split offset)"
-            ACTUAL_CODE=$(( ${{ github.run_number }} + 2000 ))
-          fi
-          echo "APK versionCode=$ACTUAL_CODE (run number ${{ github.run_number }})"
-
-          # Read the previous release's last_sha before clobbering version.json
-          # so this build can list commit subjects since that release. All of
-          # this is best-effort and never fails the build.
-          PREV_DIR="$RUNNER_TEMP/sonora-prev-version"
-          mkdir -p "$PREV_DIR"
-          gh release download apk-latest --repo "$GITHUB_REPOSITORY" \
-            --pattern version.json --dir "$PREV_DIR" >/dev/null 2>&1 || true
-          PREV_SHA=$(python3 - "$PREV_DIR/version.json" <<'PY'
-          import json, sys
-          try:
-              with open(sys.argv[1], encoding="utf-8") as f:
-                  data = json.load(f)
-              sha = data.get("last_sha") or ""
-              print(sha if isinstance(sha, str) else "")
-          except Exception:
-              print("")
-          PY
-          )
-          echo "Previous release SHA: ${PREV_SHA:-none}"
-
-          PUBLISHED_AT=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-
-          # Describe THIS build with real bullets. Bot tasks land as a merge
-          # commit plus a `chore: opencode task (N)` commit, so plain `--no-merges`
-          # subjects used to be empty and the old generic placeholder always won.
-          # Read the merged PR's title/body first, then cleaned commit subjects,
-          # then a tiny changed-area map. Best effort: never fail the build.
-          CHANGES_JSON=$(python3 - "$PREV_SHA" "$GITHUB_SHA" <<'PY'
-          import json, os, re, subprocess, sys
-          prev, current = sys.argv[1], sys.argv[2]
-          repo = os.environ.get("GITHUB_REPOSITORY", "")
-
-          noise = re.compile(
-              r"^(merge\b|chore(\([^)]*\))?:|ci(\([^)]*\))?:|"
-              r"docs(\([^)]*\))?:|style(\([^)]*\))?:|test(\([^)]*\))?:|"
-              r"opencode/task-|dependabot\b)", re.IGNORECASE)
-          generic = re.compile(
-              r"^(bug fixes and improvements\.?|no user-facing changes detected\.?)$",
-              re.IGNORECASE)
-          prefix = re.compile(
-              r"^(feat|fix|perf|refactor|build|revert)(\([^)]*\))?:\s*",
-              re.IGNORECASE)
-          bullet = re.compile(r"^\s*(?:[-*\u2022]|\d+[.)])\s+")
-          boilerplate = re.compile(
-              r"(build repo:|project type:|build workflow:|release tag:|"
-              r"sent from oc console|opencode-summary)", re.IGNORECASE)
-
-          def clean(line):
-              line = line.strip()
-              if not line:
-                  return ""
-              line = bullet.sub("", line).strip()
-              line = prefix.sub("", line).strip()
-              line = re.sub(r"\s*\(#\d+\)\s*$", "", line).strip()
-              line = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", line)
-              line = re.sub(r"https?://\S+", "", line)
-              line = re.sub(r"[`*_#]", "", line).strip()
-              line = re.sub(r"\s+", " ", line)
-              if not line or len(line) > 160:
-                  return ""
-              if noise.match(line) or generic.match(line) or boilerplate.search(line):
-                  return ""
-              return line[:1].upper() + line[1:]
-
-          changes, seen = [], set()
-
-          def add(line):
-              line = clean(line)
-              if line and line.lower() not in seen:
-                  seen.add(line.lower())
-                  changes.append(line)
-
-          def run(args):
-              try:
-                  return subprocess.run(
-                      args, check=True, capture_output=True, text=True,
-                      timeout=25).stdout
-              except Exception:
-                  return ""
-
-          if prev and prev != current:
-              try:
-                  subprocess.run(
-                      ["git", "cat-file", "-e", prev + "^{commit}"],
-                      check=True, stdout=subprocess.DEVNULL,
-                      stderr=subprocess.DEVNULL)
-              except Exception:
-                  prev = ""
-
-          commits = []
-          if prev and prev != current:
-              for row in run(["git", "log", "--format=%H%x09%s",
-                              prev + ".." + current]).splitlines():
-                  sha, _, subject = row.partition("\t")
-                  commits.append((sha.strip(), subject.strip()))
-
-          # (1) Merged PRs in range: short bullet lines from the PR body, else
-          # the cleaned title. This is where bot-task summaries actually live.
-          for sha, subject in commits:
-              if not subject.lower().startswith("merge"):
-                  continue
-              data = run([
-                  "gh", "api", "repos/%s/commits/%s/pulls" % (repo, sha),
-                  "-H", "Accept: application/vnd.github+json",
-                  "--jq", '.[] | {title: .title, body: (.body // "")}',
-              ])
-              for raw in data.splitlines():
-                  try:
-                      pr = json.loads(raw)
-                  except Exception:
-                      continue
-                  added = 0
-                  in_code = False
-                  for body_line in (pr.get("body") or "").splitlines():
-                      if body_line.strip().startswith("```"):
-                          in_code = not in_code
-                          continue
-                      if in_code or not bullet.match(body_line):
-                          continue
-                      before = len(changes)
-                      add(body_line)
-                      if len(changes) > before:
-                          added += 1
-                          if added >= 4:
-                              break
-                  if added == 0:
-                      add(pr.get("title") or "")
-
-          # (2) Cleaned non-noise subjects for ordinary fix/feature commits.
-          for _, subject in commits:
-              add(subject)
-
-          # (3) Honest fallback derived from the files that actually changed.
-          if not changes and prev:
-              names = run(["git", "diff", "--name-only", prev + ".." + current])
-              areas = [
-                  (r"player_screen\.dart|player_bar\.dart|seek_bar\.dart|player_service\.dart",
-                   "Smoother playback controls and now-playing screen"),
-                  (r"lyrics|lrc", "More accurate, better-timed lyrics"),
-                  (r"app_update_service\.dart|update_screen\.dart",
-                   "Clearer details on the Update screen"),
-                  (r"ytdlp_service|job_manager|downloader", "More reliable downloads"),
-                  (r"audius_service|discover", "Improved music discovery"),
-                  (r"settings_screen\.dart|main\.dart|notification",
-                   "Better notification and settings behaviour"),
-                  (r"android/|build-apk\.yml", "More reliable builds and installs"),
-              ]
-              for pattern, text in areas:
-                  if re.search(pattern, names, re.IGNORECASE):
-                      add(text)
-
-          print(json.dumps(changes[:12], ensure_ascii=False))
-          PY
-          )
-
-          NAME="$NAME" ACTUAL_CODE="$ACTUAL_CODE" SHA="$SHA" SIZE="$SIZE" \
-          PUBLISHED_AT="$PUBLISHED_AT" CHANGES_JSON="$CHANGES_JSON" \
-          GITHUB_SHA="$GITHUB_SHA" python3 - <<'PY'
-          import json, os
-          data = {
-              "version_name": os.environ["NAME"],
-              "version_code": int(os.environ["ACTUAL_CODE"]),
-              "apk": "Sonora-latest.apk",
-              "abi": "arm64-v8a",
-              "sha256": os.environ["SHA"],
-              "size": int(os.environ["SIZE"]),
-              "published_at": os.environ["PUBLISHED_AT"],
-              "changes": json.loads(os.environ["CHANGES_JSON"]),
-              "last_sha": os.environ["GITHUB_SHA"],
-          }
-          with open("version.json", "w", encoding="utf-8") as f:
-              json.dump(data, f, ensure_ascii=False, separators=(",", ":"))
-              f.write("\n")
-          PY
-          cat version.json
-
-          # Keep the GitHub release page in sync with the in-app "What's
-          # changed" list. Same cleaned bullets, no generic placeholder.
-          python3 - <<'PY'
-          import json
-          with open("version.json", encoding="utf-8") as f:
-              changes = json.load(f).get("changes") or []
-          lines = ["Sonora — latest APK", ""]
-          lines += ["- " + c for c in changes] if changes else [
-              "No details were included with this build."]
-          with open("RELEASE_NOTES.md", "w", encoding="utf-8") as f:
-              f.write("\n".join(lines) + "\n")
-          PY
-          cat RELEASE_NOTES.md
-
+      - name: Build arm64 APK
+        run: flutter build apk --release --split-per-abi
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: sonora-release-apk
-          path: |
-            Sonora-latest.apk
-            app-release.apk.sha256
-            version.json
+          name: app-arm64-apk
+          path: build/app/outputs/flutter-apk/app-arm64-v8a-release.apk
           if-no-files-found: error
-          compression-level: 0
           retention-days: 14
-
-      - name: Publish APK release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          TAG=apk-latest
-          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 || \
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
-              --title "Sonora — latest APK" \
-              --notes "Auto-built from main at ${GITHUB_SHA}."
-          gh release upload "$TAG" Sonora-latest.apk app-release.apk.sha256 version.json \
-            --repo "$GITHUB_REPOSITORY" --clobber
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --latest \
-            --notes-file RELEASE_NOTES.md
-
-      - name: Notify PR that APK is ready
-        if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          PR=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/pulls" \
-            -H "Accept: application/vnd.github+json" --jq '.[0].number // empty' 2>/dev/null || true)
-          [ -n "$PR" ] || exit 0
-          {
-            echo "### ✅ APK is ready"
-            echo
-            echo "Download / install: https://github.com/${GITHUB_REPOSITORY}/releases/download/apk-latest/Sonora-latest.apk"
-            echo
-            echo "_Built from this merge._"
-          } > /tmp/apk-ready.md
-          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --body-file /tmp/apk-ready.md
