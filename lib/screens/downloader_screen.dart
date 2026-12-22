@@ -46,21 +46,23 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
   String? _previewStreamUrl;
   String? _previewUrl;
   bool _previewLoading = false;
+  String? _previewError;
 
   static String _previewIdFor(String url) => 'yt-preview:$url';
 
   /// Resolves the direct audio stream for preview playback in parallel with
   /// the fetch/download jobs, so the song can play while it downloads.
   /// Best-effort: failures simply hide the preview button.
-  void _kickPreviewStream(String url) {
+  void _kickPreviewStream(String url, {bool force = false}) {
     if (url.isEmpty) return;
-    if (_previewUrl == url && (_previewStreamUrl != null || _previewLoading)) {
+    if (!force && _previewUrl == url && (_previewStreamUrl != null || _previewLoading)) {
       return;
     }
     setState(() {
       _previewUrl = url;
       _previewStreamUrl = null;
       _previewLoading = true;
+      _previewError = null;
     });
     unawaited(() async {
       try {
@@ -70,10 +72,14 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
         setState(() {
           _previewStreamUrl = streamUrl;
           _previewLoading = false;
+          _previewError = null;
         });
-      } catch (_) {
+      } catch (e) {
         if (!mounted || _previewUrl != url) return;
-        setState(() => _previewLoading = false);
+        setState(() {
+          _previewLoading = false;
+          _previewError = 'Preview not available right now.';
+        });
       }
     }());
   }
@@ -389,14 +395,33 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                 ),
                 const SizedBox(height: 14),
                 _buildPreview(info, fetching, fetchError),
-                if (_previewStreamUrl != null && _previewUrl == _url) ...<Widget>[
+                if (_url.isNotEmpty) ...<Widget>[
                   const SizedBox(height: 12),
                   SizedBox(
                     width: double.infinity,
                     child: OutlinedButton.icon(
-                      onPressed: () => _playPreview(info),
-                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
-                      label: const Text('Play while it downloads'),
+                      onPressed: (_previewStreamUrl != null && _previewUrl == _url && !_previewLoading)
+                          ? () => _playPreview(info)
+                          : (_previewLoading ? null : () => _kickPreviewStream(_url, force: true)),
+                      icon: _previewLoading
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              (_previewStreamUrl != null && _previewUrl == _url)
+                                  ? Icons.play_arrow_rounded
+                                  : Icons.refresh_rounded,
+                              size: 20,
+                            ),
+                      label: Text(
+                        _previewLoading
+                            ? 'Preparing preview…'
+                            : (_previewStreamUrl != null && _previewUrl == _url)
+                                ? 'Play while it downloads'
+                                : (_previewError ?? 'Tap to prepare preview'),
+                      ),
                     ),
                   ),
                 ],
