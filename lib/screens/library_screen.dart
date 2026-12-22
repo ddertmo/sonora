@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +23,39 @@ class _LibraryScreenState extends State<LibraryScreen> {
   final TextEditingController _searchController = TextEditingController();
   _LibrarySort _sort = _LibrarySort.recent;
   String _query = '';
+  bool _scanning = false;
+
+  Future<void> _rescan() async {
+    if (_scanning) return;
+    setState(() => _scanning = true);
+    final messenger = ScaffoldMessenger.of(context);
+    final services = SonoraScope.of(context);
+    try {
+      final folders = <Directory>[
+        Directory('/storage/emulated/0/Music/Sonora'),
+        Directory('/storage/emulated/0/Download/Sonora'),
+        Directory('/storage/emulated/0/Downloads/Sonora'),
+      ];
+      final count = await services.library.importFromFolders(folders);
+      if (!mounted) return;
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            count == 0
+                ? 'No new music files found in Sonora folders.'
+                : 'Imported $count ${count == 1 ? 'track' : 'tracks'} from device.',
+          ),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Could not scan for music files.')),
+      );
+    } finally {
+      if (mounted) setState(() => _scanning = false);
+    }
+  }
 
   @override
   void dispose() {
@@ -117,6 +151,17 @@ class _LibraryScreenState extends State<LibraryScreen> {
                         ],
                       ),
                     ),
+                    IconButton(
+                      onPressed: _scanning ? null : _rescan,
+                      icon: _scanning
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(Icons.refresh_rounded),
+                      tooltip: 'Scan for existing music files',
+                    ),
                     PopupMenuButton<_LibrarySort>(
                       initialValue: _sort,
                       onSelected: (sort) => setState(() => _sort = sort),
@@ -173,7 +218,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 ? 'Your library is empty'
                                 : 'No matches',
                             message: _query.isEmpty
-                                ? 'Download a link or convert a file, and it will appear here.'
+                                ? 'Download a link, convert a file, or tap scan to find existing Sonora music on this device.'
                                 : 'Try a different title or artist.',
                           ),
                         ],

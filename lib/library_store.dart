@@ -88,6 +88,79 @@ class LibraryStore extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Scans [folders] for audio files and imports any that are not already in
+  /// the library. Files are copied into Sonora's library (originals left in
+  /// place), so this can recover tracks after a reinstall when the public copy
+  /// (e.g. Music/Sonora or Download/Sonora) is still on disk but the app's
+  /// private library/index was wiped.
+  ///
+  /// Returns the number of newly imported tracks. Best-effort: unreadable
+  /// folders/files are skipped.
+  Future<int> importFromFolders(Iterable<Directory> folders) async {
+    final directory = _directory;
+    if (directory == null) {
+      throw StateError('LibraryStore.load() must run before importFromFolders().');
+    }
+    var imported = 0;
+    String sig(int size, String fileName) {
+      final ext = _extensionOf(fileName);
+      final base = sanitizeFileName(_stripExtension(fileName), fallback: fileName)
+          .toLowerCase();
+      return '$ext|$size|$base';
+    }
+
+    final known = <String>{
+      for (final t in _tracks) sig(t.sizeBytes, t.fileName),
+    };
+    final knownNames = <String>{
+      for (final t in _tracks) t.fileName.toLowerCase(),
+    };
+
+    for (final folder in folders) {
+      if (!folder.existsSync()) continue;
+      List<FileSystemEntity> entities;
+      try {
+        entities = await folder.list(followLinks: false).toList();
+      } catch (_) {
+        continue;
+      }
+      for (final entity in entities) {
+        if (entity is! File) continue;
+        final name = _baseName(entity.path);
+        final ext = _extensionOf(name);
+        final format = audioFormatFromExtension(ext);
+        if (format == null) continue;
+        // Never re-import from the library's own private directory.
+        if (entity.parent.absolute.path == directory.absolute.path) continue;
+        int size;
+        try {
+          size = await entity.length();
+        } catch (_) {
+          continue;
+        }
+        final s = sig(size, name);
+        if (known.contains(s) || knownNames.contains(name.toLowerCase())) {
+          continue;
+        }
+        try {
+          final title = _stripExtension(name).replaceAll('_', ' ').trim();
+          final track = await importFile(
+            entity,
+            title: title.isEmpty ? 'Imported track' : title,
+            artist: 'Unknown artist',
+            preferredName: name,
+          );
+          known.add(sig(track.sizeBytes, track.fileName));
+          knownNames.add(track.fileName.toLowerCase());
+          imported++;
+        } catch (_) {
+          // Best-effort: skip files that can't be read/copied.
+        }
+      }
+    }
+    return imported;
+  }
+
   Future<LibraryTrack> importFile(
     File source, {
     required String title,
