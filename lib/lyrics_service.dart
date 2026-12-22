@@ -466,6 +466,32 @@ String? normalizeSyncedLrc(String? raw) {
 /// become one full-line segment. Returns null when no line carries word
 /// tags, so line-only lyrics stay on the plain LRC path (highlight by line,
 /// never simulated per word).
+
+/// Fallback for lyrics that have no timestamps at all: spreads plain lines
+/// evenly across the known duration so the synced view can still scroll.
+/// Only used when no real synced lyrics exist (real timestamps are never
+/// replaced by this).
+String? synthesizeSyncedLrc(String? plain, int durationSeconds) {
+  final cleaned = stripPlainTimestamps(plain);
+  if (cleaned == null || durationSeconds <= 0) return null;
+  final lines = <String>[];
+  for (final line in cleaned.split('\n')) {
+    final text = line.trim();
+    if (text.isNotEmpty) lines.add(text);
+  }
+  if (lines.isEmpty) return null;
+
+  // Centisecond steps guarantee strictly increasing stamps after _lrcStamp
+  // (which truncates to centiseconds) and keep the last line before the end.
+  final stepCs = (durationSeconds * 100) ~/ lines.length;
+  if (stepCs < 1) return null;
+
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    out.add('[${_lrcStamp(i * stepCs * 10)}]${lines[i]}');
+  }
+  return out.join('\n');
+}
 String? qrcFromEnhancedLrc(String? enhanced, {int? totalDurationMs}) {
   if (enhanced == null || enhanced.trim().isEmpty) return null;
 
