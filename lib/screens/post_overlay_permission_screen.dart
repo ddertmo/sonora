@@ -1,15 +1,19 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../next_post_preview.dart';
 import '../post_notification_service.dart';
+import '../widgets/next_post_preview_card.dart';
 
 /// Single setting-link screen for the hourly floating post confirmation.
 class PostOverlayPermissionScreen extends StatefulWidget {
   PostOverlayPermissionScreen({
     super.key,
     PostNotificationBridge? bridge,
+    this.controller,
   }) : bridge = bridge ?? MethodChannelPostNotificationBridge();
 
   final PostNotificationBridge bridge;
+  final NextPostPreviewController? controller;
 
   @override
   State<PostOverlayPermissionScreen> createState() =>
@@ -31,6 +35,7 @@ class _PostOverlayPermissionScreenState
     final allowed = await widget.bridge.canDrawOverlays();
     if (!mounted) return;
     setState(() => _allowed = allowed);
+    await widget.controller?.onQueueLoad();
   }
 
   Future<void> _openSettings() async {
@@ -56,7 +61,7 @@ class _PostOverlayPermissionScreenState
       appBar: AppBar(title: const Text('Post updates')),
       body: SafeArea(
         child: Center(
-          child: Padding(
+          child: SingleChildScrollView(
             padding: const EdgeInsets.all(24),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -85,6 +90,27 @@ class _PostOverlayPermissionScreenState
                   TextButton(
                     onPressed: _showExample,
                     child: const Text('Show example'),
+                  ),
+                ],
+                if (widget.controller != null) ...<Widget>[
+                  const SizedBox(height: 24),
+                  AnimatedBuilder(
+                    animation: widget.controller!,
+                    builder: (context, _) {
+                      final preview = widget.controller!.preview;
+                      if (preview == null) return const SizedBox.shrink();
+                      return NextPostPreviewCard(
+                        preview: preview,
+                        now: DateTime.now(),
+                        showAlert: widget.controller!.alertVisible,
+                        onChange: () =>
+                            widget.controller!.onChange?.call(preview),
+                        onRegenerate: () =>
+                            widget.controller!.onRegenerate?.call(preview),
+                        onKeep: widget.controller!.keep,
+                        onDismiss: widget.controller!.dismissAlert,
+                      );
+                    },
                   ),
                 ],
               ],
