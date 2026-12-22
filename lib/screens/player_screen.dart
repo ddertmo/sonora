@@ -44,18 +44,12 @@ void openPlayerScreen(BuildContext context) {
 
 // Apple Music's proven preset supplies the motion the player needs while
 // playing: staggered line scroll, a karaoke highlight that fills word by word,
-// word lift/float and countdown dots in long gaps. Word timing is never
-// simulated (`simulateTiming: false`): word-synced lyrics arrive as QRC with
-// real per-word times, and line-only lyrics highlight by line at their real
-// timestamp instead of drifting word-by-word. Only the look is overridden to
-// Sonora's yellow/white centred style.
+// word lift/float and countdown dots in long gaps. Its `simulateTiming` splits
+// plain LRC into words so karaoke works even without word-level timestamps,
+// while word-synced lyrics arrive as QRC with real per-word times. Only the
+// look is overridden to Sonora's yellow/white centred style.
 final LyricPreset _sonoraLyricPreset = LyricPresets.appleMusic.copyWith(
   highlight: const LyricHighlight.solid(SonoraColors.yellow, tailFadeWidth: 22),
-  wordEffects: const LyricWordEffects(
-    lift: 2.5,
-    floatAmplitude: 1.4,
-    simulateTiming: false,
-  ),
   activeTextStyle: const TextStyle(
     fontSize: 27,
     color: Colors.white,
@@ -986,10 +980,15 @@ class _LyricsPanelState extends State<_LyricsPanel> {
     super.initState();
     // Canonical enhanced LRC (word tags preserved, [offset:] applied). When
     // real word tags exist, convert to QRC so the view gets genuine per-word
-    // timing; line-only lyrics stay plain LRC and highlight by line. No
-    // synced source at all keeps the plain block view below — lines are
-    // never evenly spread across the track with invented timestamps.
-    final synced = normalizeSyncedLrc(widget.result.synced);
+    // timing; line-only lyrics stay plain LRC. If no synced source exists at
+    // all and duration is known, spread plain lines across the track so they
+    // still highlight like synced lyrics instead of showing a static block.
+    var synced = normalizeSyncedLrc(widget.result.synced);
+    if (synced == null || synced.isEmpty) {
+      final plain = stripPlainTimestamps(widget.result.plain) ??
+          stripPlainTimestamps(widget.result.synced);
+      synced = synthesizeSyncedLrc(plain, _durationSeconds);
+    }
     final totalMs = _durationSeconds > 0 ? _durationSeconds * 1000 : null;
     final qrc = qrcFromEnhancedLrc(synced, totalDurationMs: totalMs);
     final feed = qrc ?? synced;
