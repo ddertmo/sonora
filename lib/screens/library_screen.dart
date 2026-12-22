@@ -97,7 +97,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                 ),
                                 child: Text(
                                   '${library.tracks.length}',
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: context.palette.accent,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
@@ -193,7 +193,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                               index: index,
                             ),
                             child: SurfaceCard(
-                            padding: const EdgeInsets.all(10),
+                            padding: EdgeInsets.all(10),
                             borderColor: isCurrent
                                 ? context.palette.accent.withValues(alpha: 0.55)
                                 : SonoraColors.border,

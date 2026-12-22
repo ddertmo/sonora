@@ -461,7 +461,7 @@ class OperationProgressCard extends StatelessWidget {
               ),
               Text(
                 '${progress.percent}%',
-                style: const TextStyle(
+                style: TextStyle(
                   color: context.palette.accent,
                   fontWeight: FontWeight.w800,
                 ),

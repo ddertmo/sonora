@@ -682,7 +682,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
       children: <Widget>[
         IconButton(
           onPressed: player.toggleShuffle,
-          icon: const Icon(Icons.shuffle_rounded),
+          icon: Icon(Icons.shuffle_rounded),
           color: player.shuffleEnabled
               ? context.palette.accent
               : SonoraColors.muted,
@@ -762,7 +762,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
             padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
             child: Row(
               children: <Widget>[
-                const Icon(
+                Icon(
                   Icons.queue_music_rounded,
                   size: 20,
                   color: context.palette.accent,
@@ -802,7 +802,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               leading: SizedBox(
                 width: 22,
                 child: isCurrent
-                    ? const Icon(
+                    ? Icon(
                         Icons.graphic_eq_rounded,
                         color: context.palette.accent,
                         size: 18,

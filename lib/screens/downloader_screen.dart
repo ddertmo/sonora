@@ -371,7 +371,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                       const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   child: Row(
                     children: <Widget>[
-                      const Icon(
+                      Icon(
                         Icons.link_rounded,
                         color: context.palette.accent,
                       ),
@@ -664,15 +664,15 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                   const SizedBox(height: 6),
                   Row(
                     children: <Widget>[
-                      const Icon(
+                      Icon(
                         Icons.schedule_rounded,
                         size: 13,
                         color: context.palette.accent,
                       ),
-                      const SizedBox(width: 4),
+                      SizedBox(width: 4),
                       Text(
                         info.durationLabel,
-                        style: const TextStyle(
+                        style: TextStyle(
                           color: context.palette.accent,
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
@@ -778,10 +778,10 @@ class _ResultSummary extends StatelessWidget {
             style: const TextStyle(color: SonoraColors.muted, fontSize: 11.5),
           ),
           if (result.warnings.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 8),
+            SizedBox(height: 8),
             Text(
               result.warnings.join(' '),
-              style: const TextStyle(
+              style: TextStyle(
                 color: context.palette.secondaryAccent,
                 fontSize: 11,
               ),

@@ -135,7 +135,7 @@ class JobProgressCard extends StatelessWidget {
               if (percent != null)
                 Text(
                   '$percent%',
-                  style: const TextStyle(
+                  style: TextStyle(
                     color: context.palette.accent,
                     fontWeight: FontWeight.w800,
                   ),
@@ -501,7 +501,7 @@ class _HistoryJobRow extends StatelessWidget {
           if (onRetry != null)
             IconButton(
               onPressed: onRetry,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
+              icon: Icon(Icons.refresh_rounded, size: 18),
               color: context.palette.accent,
               tooltip: 'Retry',
               visualDensity: VisualDensity.compact,

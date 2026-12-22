@@ -479,7 +479,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: <Widget>[
                         Text(
                           '${library.tracks.length} tracks',
-                          style: const TextStyle(
+                          style: TextStyle(
                             color: context.palette.accent,
                             fontWeight: FontWeight.w700,
                             fontSize: 12,
@@ -550,7 +550,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     Row(
                       children: <Widget>[
-                        const Icon(
+                        Icon(
                           Icons.system_update_rounded,
                           color: context.palette.accent,
                           size: 20,
@@ -587,7 +587,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             child: Text(
                               'v${_availableUpdate!.versionName} available',
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 color: context.palette.accent,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
@@ -641,7 +641,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     Row(
                       children: <Widget>[
-                        const Icon(
+                        Icon(
                           Icons.terminal_rounded,
                           color: context.palette.accent,
                           size: 20,
@@ -738,7 +738,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     Row(
                       children: <Widget>[
-                        const Icon(
+                        Icon(
                           Icons.bug_report_outlined,
                           color: context.palette.accent,
                           size: 20,
@@ -811,7 +811,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     child: Column(
                       children: <Widget>[
                         ListTile(
-                          leading: const Icon(
+                          leading: Icon(
                             Icons.dark_mode_rounded,
                             color: context.palette.accent,
                           ),
@@ -998,7 +998,7 @@ class _DestinationTile extends StatelessWidget {
                           ),
                           child: Text(
                             badge!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               color: context.palette.accent,
                               fontSize: 8.5,
                               fontWeight: FontWeight.w800,
@@ -1109,7 +1109,7 @@ class _DiagnosticTile extends StatelessWidget {
             Expanded(
               child: Text(
                 '${entry.channel}/${entry.method}',
-                style: const TextStyle(
+                style: TextStyle(
                   color: context.palette.accent,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
