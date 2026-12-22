@@ -208,9 +208,6 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         }
       },
       child: Scaffold(
-        backgroundColor: palette.showBackgroundImage
-            ? Colors.transparent
-            : SonoraColors.background,
         body: Column(
           children: <Widget>[
             Expanded(
@@ -277,7 +274,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
             ),
           ],
         ),
-        backgroundColor: SonoraColors.background,
+        backgroundColor: palette.showBackgroundImage
+            ? Colors.transparent
+            : SonoraColors.background,
       ),
     );
   }
