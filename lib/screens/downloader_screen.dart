@@ -15,6 +15,7 @@ import '../url_validator.dart';
 import '../widgets/brand.dart';
 import '../widgets/job_bar.dart';
 import '../widgets/sonora_modal.dart';
+import 'player_screen.dart';
 
 class DownloaderScreen extends StatefulWidget {
   const DownloaderScreen({super.key, this.initialUrl});
@@ -116,6 +117,8 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
     final error = services.player.error;
     if (error != null) {
       showSonoraSnack(context, error, isError: true);
+    } else {
+      openPlayerScreen(context);
     }
   }
 
@@ -419,7 +422,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                         _previewLoading
                             ? 'Preparing preview…'
                             : (_previewStreamUrl != null && _previewUrl == _url)
-                                ? 'Play while it downloads'
+                                ? 'Play preview in app'
                                 : (_previewError ?? 'Tap to prepare preview'),
                       ),
                     ),
