@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- In-app updates: open the system installer for a downloaded APK. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Legacy public-Music fallback only (API 24-28). Android 10+ uses MediaStore. -->
@@ -49,6 +50,10 @@
         </provider>
         <service
             android:name=".SonoraJobService"
+            android:exported="false"
+            android:foregroundServiceType="dataSync" />
+        <service
+            android:name=".PostNotificationService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
 

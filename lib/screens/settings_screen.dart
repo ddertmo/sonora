@@ -11,6 +11,7 @@ import '../app_update_service.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../widgets/brand.dart';
+import 'post_overlay_permission_screen.dart';
 import 'update_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -493,6 +494,49 @@ class _SettingsScreenState extends State<SettingsScreen> {
                           ),
                         ),
                       ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+              const SectionHeader(title: 'Post updates'),
+              SurfaceCard(
+                onTap: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PostOverlayPermissionScreen(),
+                  ),
+                ),
+                child: const Row(
+                  children: <Widget>[
+                    Icon(
+                      Icons.notifications_active_outlined,
+                      color: SonoraColors.yellow,
+                      size: 20,
+                    ),
+                    SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          Text(
+                            'Floating post notification',
+                            style: TextStyle(fontWeight: FontWeight.w700),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Show a small message when a post goes live',
+                            style: TextStyle(
+                              color: SonoraColors.muted,
+                              fontSize: 11,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      Icons.chevron_right_rounded,
+                      color: SonoraColors.muted,
+                      size: 20,
                     ),
                   ],
                 ),
