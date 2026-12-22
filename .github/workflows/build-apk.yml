@@ -29,6 +29,8 @@ jobs:
           cache: true
       - name: Install dependencies
         run: flutter pub get
+      - name: Analyze
+        run: dart analyze
       - name: Test
         run: flutter test
       - name: Build arm64 APK
