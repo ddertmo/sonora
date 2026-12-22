@@ -58,10 +58,18 @@ class SonoraServices {
     final lyrics = LyricsService(audioMetadata: audioMetadata);
     final library = LibraryStore(prefs, audioMetadata: audioMetadata);
 
-    await settings.load();
-    await diagnostics.load();
-    await history.load();
-    await library.load();
+    Future<void> safeLoad(Future<void> Function() load) async {
+      try {
+        await load();
+      } catch (_) {
+        // Best-effort: a broken local store must not block app startup.
+      }
+    }
+
+    await safeLoad(() => settings.load());
+    await safeLoad(() => diagnostics.load());
+    await safeLoad(() => history.load());
+    await safeLoad(() => library.load());
 
     final converter = ConverterService();
     final ytdlp = YtdlpService(
@@ -77,18 +85,14 @@ class SonoraServices {
       prefs: prefs,
       notificationBridge: MethodChannelJobNotificationBridge(),
     );
-    await jobManager.loadPreviews();
+    await safeLoad(() => jobManager.loadPreviews());
 
     final nextPostPreview = NextPostPreviewController(
       store: NextPostPreviewStore(prefs),
       bridge: MethodChannelPostNotificationBridge(),
       background: MethodChannelNextPostBackgroundBridge(),
     );
-    try {
-      await nextPostPreview.load();
-    } catch (_) {
-      // Best-effort: preview must never block app startup.
-    }
+    await safeLoad(() => nextPostPreview.load());
 
     return SonoraServices(
       settings: settings,
