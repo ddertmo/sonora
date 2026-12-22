@@ -10,7 +10,9 @@ import 'job_foreground_service.dart';
 import 'job_manager.dart';
 import 'library_store.dart';
 import 'lyrics_service.dart';
+import 'next_post_preview.dart';
 import 'player_service.dart';
+import 'post_notification_service.dart';
 import 'settings_store.dart';
 import 'ytdlp_service.dart';
 
@@ -28,6 +30,7 @@ class SonoraServices {
     required this.jobManager,
     AudiusService? audius,
     AppUpdateService? appUpdates,
+    required this.nextPostPreview,
   })  : audius = audius ?? AudiusService(),
         appUpdates = appUpdates ?? AppUpdateService();
 
@@ -43,6 +46,7 @@ class SonoraServices {
   final JobManager jobManager;
   final AudiusService audius;
   final AppUpdateService appUpdates;
+  final NextPostPreviewController nextPostPreview;
 
   static Future<SonoraServices> create() async {
     final prefs = await SharedPreferences.getInstance();
@@ -75,6 +79,13 @@ class SonoraServices {
     );
     await jobManager.loadPreviews();
 
+    final nextPostPreview = NextPostPreviewController(
+      store: NextPostPreviewStore(prefs),
+      bridge: MethodChannelPostNotificationBridge(),
+      background: MethodChannelNextPostBackgroundBridge(),
+    );
+    await nextPostPreview.load();
+
     return SonoraServices(
       settings: settings,
       history: history,
@@ -88,10 +99,12 @@ class SonoraServices {
       jobManager: jobManager,
       audius: AudiusService(),
       appUpdates: AppUpdateService(prefs: prefs),
+      nextPostPreview: nextPostPreview,
     );
   }
 
   void dispose() {
+    nextPostPreview.dispose();
     jobManager.dispose();
     ytdlp.dispose();
     converter.dispose();

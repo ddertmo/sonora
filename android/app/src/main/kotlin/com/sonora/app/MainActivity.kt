@@ -18,6 +18,10 @@ import android.provider.Settings
 import android.content.pm.PackageInfo
 import android.util.Base64
 import androidx.core.content.FileProvider
+import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.PeriodicWorkRequestBuilder
+import androidx.work.WorkManager
+import java.util.concurrent.TimeUnit
 import android.provider.MediaStore
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -523,6 +527,46 @@ class MainActivity : AudioServiceActivity() {
                 } catch (t: Throwable) {
                     result.error("POST_SERVICE_ERROR", causeChain(t), null)
                 }
+            }
+
+            "schedulePreviewCheck" -> {
+                val request = PeriodicWorkRequestBuilder<NextPostPreviewWorker>(
+                    6,
+                    TimeUnit.HOURS,
+                ).build()
+                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
+                    "next_post_preview_check",
+                    ExistingPeriodicWorkPolicy.KEEP,
+                    request,
+                )
+                result.success(true)
+            }
+
+            "consumePendingPreviewFloat" -> {
+                val prefs = getSharedPreferences(
+                    NextPostPreviewWorker.PREFS_NAME,
+                    Context.MODE_PRIVATE,
+                )
+                val pending = prefs.getBoolean(NextPostPreviewWorker.KEY_PENDING_FLOAT, false)
+                if (pending) {
+                    prefs.edit()
+                        .putBoolean(NextPostPreviewWorker.KEY_PENDING_FLOAT, false)
+                        .apply()
+                }
+                result.success(pending)
+            }
+
+            "savePreviewMarker" -> {
+                val draftId = call.argument<String>("draftId").orEmpty()
+                val intendedAtMs = call.argument<Number>("intendedAtMs")?.toLong() ?: 0L
+                getSharedPreferences(
+                    NextPostPreviewWorker.PREFS_NAME,
+                    Context.MODE_PRIVATE,
+                ).edit()
+                    .putString(NextPostPreviewWorker.KEY_DRAFT_ID, draftId)
+                    .putLong(NextPostPreviewWorker.KEY_INTENDED_AT_MS, intendedAtMs)
+                    .apply()
+                result.success(true)
             }
 
             else -> result.notImplemented()
