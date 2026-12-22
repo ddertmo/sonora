@@ -549,6 +549,30 @@ String _lrcStamp(int milliseconds) {
   return '$minutes:$seconds.$centis';
 }
 
+/// Spreads plain lyric lines evenly across [durationSeconds] so songs without
+/// real timestamps still scroll and highlight like synced lyrics.
+String? synthesizeSyncedLrc(String? plain, int durationSeconds) {
+  final cleaned = stripPlainTimestamps(plain);
+  if (cleaned == null || durationSeconds <= 0) return null;
+  final lines = <String>[];
+  for (final line in cleaned.split('\n')) {
+    final text = line.trim();
+    if (text.isNotEmpty) lines.add(text);
+  }
+  if (lines.isEmpty) return null;
+
+  // Centisecond steps guarantee strictly increasing stamps after _lrcStamp
+  // (which truncates to centiseconds) and keep the last line before the end.
+  final stepCs = (durationSeconds * 100) ~/ lines.length;
+  if (stepCs < 1) return null;
+
+  final out = <String>[];
+  for (var i = 0; i < lines.length; i++) {
+    out.add('[${_lrcStamp(i * stepCs * 10)}]${lines[i]}');
+  }
+  return out.join('\n');
+}
+
 /// Converts an LRCLIB Lyricsfile (YAML) into enhanced LRC text, keeping
 /// word-level timings as `<mm:ss.cc>` tags when the per-word text joins
 /// back to the line text (otherwise the line is emitted plain, like
