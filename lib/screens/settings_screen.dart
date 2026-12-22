@@ -506,7 +506,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     builder: (_) => PostOverlayPermissionScreen(),
                   ),
                 ),
-                child: const Row(
+                child: Row(
                   children: <Widget>[
                     Icon(
                       Icons.notifications_active_outlined,
