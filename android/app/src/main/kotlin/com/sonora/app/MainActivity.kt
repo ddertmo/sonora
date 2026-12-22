@@ -532,13 +532,13 @@ class MainActivity : AudioServiceActivity() {
 
             "consumePendingPreviewFloat" -> {
                 val prefs = getSharedPreferences(
-                    NextPostPreviewWorker.PREFS_NAME,
+                    "next_post_preview",
                     Context.MODE_PRIVATE,
                 )
-                val pending = prefs.getBoolean(NextPostPreviewWorker.KEY_PENDING_FLOAT, false)
+                val pending = prefs.getBoolean("pending_float", false)
                 if (pending) {
                     prefs.edit()
-                        .putBoolean(NextPostPreviewWorker.KEY_PENDING_FLOAT, false)
+                        .putBoolean("pending_float", false)
                         .apply()
                 }
                 result.success(pending)
@@ -548,11 +548,11 @@ class MainActivity : AudioServiceActivity() {
                 val draftId = call.argument<String>("draftId").orEmpty()
                 val intendedAtMs = call.argument<Number>("intendedAtMs")?.toLong() ?: 0L
                 getSharedPreferences(
-                    NextPostPreviewWorker.PREFS_NAME,
+                    "next_post_preview",
                     Context.MODE_PRIVATE,
                 ).edit()
-                    .putString(NextPostPreviewWorker.KEY_DRAFT_ID, draftId)
-                    .putLong(NextPostPreviewWorker.KEY_INTENDED_AT_MS, intendedAtMs)
+                    .putString("draft_id", draftId)
+                    .putLong("intended_at_ms", intendedAtMs)
                     .apply()
                 result.success(true)
             }
