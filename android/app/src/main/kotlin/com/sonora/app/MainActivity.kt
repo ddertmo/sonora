@@ -1,6 +1,7 @@
 package com.sonora.app
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.ContentResolver
 import android.content.ContentValues
 import android.content.Context
@@ -13,6 +14,7 @@ import android.os.Environment
 import android.os.Handler
 import android.os.Looper
 import android.provider.DocumentsContract
+import android.provider.Settings
 import android.content.pm.PackageInfo
 import android.util.Base64
 import androidx.core.content.FileProvider
@@ -74,6 +76,10 @@ class MainActivity : AudioServiceActivity() {
 
         MethodChannel(messenger, "sonora/installer").setMethodCallHandler { call, result ->
             handleInstaller(call, result)
+        }
+
+        MethodChannel(messenger, "sonora/post_notification").setMethodCallHandler { call, result ->
+            handlePostNotification(call, result)
         }
     }
 
@@ -436,6 +442,61 @@ class MainActivity : AudioServiceActivity() {
             "stopJobService" -> {
                 stopService(Intent(this, SonoraJobService::class.java))
                 result.success(true)
+            }
+
+            else -> result.notImplemented()
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Floating post confirmation bridge
+    // ---------------------------------------------------------------------
+
+    private fun handlePostNotification(call: MethodCall, result: MethodChannel.Result) {
+        when (call.method) {
+            "canDrawOverlays" -> result.success(Settings.canDrawOverlays(this))
+
+            "openOverlaySettings" -> {
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                try {
+                    startActivity(intent)
+                    result.success(true)
+                } catch (_: ActivityNotFoundException) {
+                    try {
+                        startActivity(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        result.success(true)
+                    } catch (t: Throwable) {
+                        result.error("OVERLAY_SETTINGS_ERROR", causeChain(t), null)
+                    }
+                } catch (t: Throwable) {
+                    result.error("OVERLAY_SETTINGS_ERROR", causeChain(t), null)
+                }
+            }
+
+            "showPostPublished" -> {
+                val title = call.argument<String>("title")
+                    ?.trim()?.take(160)
+                    ?.takeIf { it.isNotEmpty() }
+                    ?: PostNotificationService.DEFAULT_TITLE
+                val text = call.argument<String>("text")?.trim()?.take(160).orEmpty()
+                val intent = Intent(this, PostNotificationService::class.java).apply {
+                    putExtra(PostNotificationService.EXTRA_TITLE, title)
+                    putExtra(PostNotificationService.EXTRA_TEXT, text)
+                }
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        startForegroundService(intent)
+                    } else {
+                        startService(intent)
+                    }
+                    result.success(true)
+                } catch (t: Throwable) {
+                    result.error("POST_SERVICE_ERROR", causeChain(t), null)
+                }
             }
 
             else -> result.notImplemented()
