@@ -284,17 +284,29 @@ LyricsCandidate? bestLyricsCandidate(
   LyricsCandidate? best;
   var bestScore = -1;
   var bestDiff = double.infinity;
+  var bestBucket = 1 << 30;
   for (final candidate in candidates) {
     final score =
         scoreLyricsCandidate(candidate, track, trackAlbum: trackAlbum);
-    if (score == null || score < bestScore) continue;
-    final diff = track.durationMs > 0 && candidate.durationSeconds > 0
+    if (score == null) continue;
+    final known = track.durationMs > 0 && candidate.durationSeconds > 0;
+    final diff = known
         ? (track.durationMs / 1000 - candidate.durationSeconds).abs()
         : 0.0;
-    if (score == bestScore && diff >= bestDiff) continue;
+    // Duration closeness decides first: a candidate within 2s of the track
+    // (bucket 0) beats any farther one (bucket 1, up to the 5s scoring
+    // limit; unknown durations also land in bucket 1), so a synced file for
+    // a different-length version cannot win on the synced bonus alone.
+    final bucket = !known ? 1 : (diff <= 2 ? 0 : 1);
+    if (bucket > bestBucket) continue;
+    if (bucket == bestBucket) {
+      if (score < bestScore) continue;
+      if (score == bestScore && diff >= bestDiff) continue;
+    }
     best = candidate;
     bestScore = score;
     bestDiff = diff;
+    bestBucket = bucket;
   }
   return best;
 }
@@ -370,21 +382,22 @@ int _stampMs(RegExpMatch match) {
   return minutes * 60000 + seconds * 1000 + ms;
 }
 
-/// Turns a raw LRC document into the canonical form the lyric parser expects,
-/// with **only clean line text** after each timestamp. The parser never strips
-/// `<mm:ss.cc>` word tags, so word-sync lines otherwise display raw `<times>`
-/// before every line. This normalizes `[m:s.x]`, `<m:s.x>`, bare `m:s`,
-/// `(m:s.x)`, `.`/`,`/`:` fractions and repeated timestamps, keeps timestamp-
-/// only gap lines and the `[offset:…]` tag (so highlighting/seeking stay
-/// in sync), drops other metadata and untimed lines, and returns null when no
-/// timed line remains. Stored lyrics are left untouched; call this at display
-/// time only.
+/// Turns a raw LRC document into canonical enhanced LRC: `[mm:ss.cc]` line
+/// stamps with any `<mm:ss.cc>` word tags preserved (canonicalized) so real
+/// word timing can reach the karaoke display ([qrcFromEnhancedLrc]). This
+/// normalizes `[m:s.x]`, `<m:s.x>`, bare `m:s`, `(m:s.x)`, `.`/`,`/`:` fractions
+/// and repeated timestamps, keeps timestamp-only gap lines, and drops other
+/// metadata and untimed lines. The `[offset:…]` tag is applied here — every
+/// line and word stamp shifted by it (clamped at zero), like upstream
+/// Sonora's `apply_shift` — and never re-emitted, so no parser support for
+/// the tag is assumed. Returns null when no timed line remains. Stored
+/// lyrics are left untouched; call this at display time only.
 String? normalizeSyncedLrc(String? raw) {
   if (raw == null) return null;
   var source = raw;
   if (source.startsWith('\uFEFF')) source = source.substring(1);
 
-  int? offsetMs;
+  var offsetMs = 0;
   final out = <String>[];
   for (final rawLine in source.split('\n')) {
     var line = rawLine.trim();
@@ -395,8 +408,9 @@ String? normalizeSyncedLrc(String? raw) {
       final colon = tag.indexOf(':');
       if (tag.substring(1, colon).trim().toLowerCase() == 'offset') {
         offsetMs = int.tryParse(
-          tag.substring(colon + 1, tag.length - 1).trim().replaceFirst('+', ''),
-        );
+              tag.substring(colon + 1, tag.length - 1).trim().replaceFirst('+', ''),
+            ) ??
+            offsetMs;
       }
       return '';
     });
@@ -409,7 +423,8 @@ String? normalizeSyncedLrc(String? raw) {
     var rest = line.replaceAll(_bracketTime, '').trimLeft();
     if (stamps.isEmpty) {
       // A line timed only by a leading word tag or a bare/parenthesized time.
-      final match = _leadingWordTime.firstMatch(rest) ?? _leadingTime.firstMatch(rest);
+      final match =
+          _leadingWordTime.firstMatch(rest) ?? _leadingTime.firstMatch(rest);
       if (match != null) {
         stamps.add(match);
         rest = rest.substring(match.end).trimLeft();
@@ -417,16 +432,108 @@ String? normalizeSyncedLrc(String? raw) {
     }
     if (stamps.isEmpty) continue; // untimed lines live in the plain view
 
-    // Strip any remaining word-sync tags so only the words are displayed.
-    final text = rest.replaceAll(_wordTime, '').trim();
+    // Keep word-sync tags (canonicalized, offset applied) so the display
+    // converter can preserve real per-word timing instead of simulating it.
+    final wordMatches = _wordTime.allMatches(rest).toList();
     for (final stamp in stamps) {
-      out.add('[${_lrcStamp(_stampMs(stamp))}]$text');
+      final startMs = _stampMs(stamp) + offsetMs;
+      final buffer = StringBuffer('[${_lrcStamp(startMs)}]');
+      if (wordMatches.isEmpty) {
+        buffer.write(rest.trim());
+      } else {
+        final prefix = rest.substring(0, wordMatches.first.start);
+        if (prefix.trim().isNotEmpty) buffer.write(prefix);
+        for (var i = 0; i < wordMatches.length; i++) {
+          final match = wordMatches[i];
+          final end =
+              i + 1 < wordMatches.length ? wordMatches[i + 1].start : rest.length;
+          final wordStart = _stampMs(match) + offsetMs;
+          buffer.write('<${_lrcStamp(wordStart)}>');
+          buffer.write(rest.substring(match.end, end));
+        }
+      }
+      out.add(buffer.toString().trimRight());
     }
   }
 
   if (out.isEmpty) return null;
-  if (offsetMs != null) out.insert(0, '[offset:$offsetMs]');
   return out.join('\n');
+}
+
+/// Converts canonical enhanced LRC (from [normalizeSyncedLrc]) into the QRC
+/// word-timed format the lyric view parses word timings from:
+/// `[lineStartMs,lineDurMs]word(startMs,durMs)…`. Lines without word tags
+/// become one full-line segment. Returns null when no line carries word
+/// tags, so line-only lyrics stay on the plain LRC path (highlight by line,
+/// never simulated per word).
+String? qrcFromEnhancedLrc(String? enhanced, {int? totalDurationMs}) {
+  if (enhanced == null || enhanced.trim().isEmpty) return null;
+
+  final entries = <({int startMs, String rest})>[];
+  var anyWords = false;
+  for (final rawLine in enhanced.split('\n')) {
+    final line = rawLine.trim();
+    if (line.isEmpty) continue;
+    final stamp = _bracketTime.firstMatch(line);
+    if (stamp == null || stamp.start != 0) continue;
+    final rest = line.substring(stamp.end);
+    if (_wordTime.hasMatch(rest)) anyWords = true;
+    entries.add((startMs: _stampMs(stamp), rest: rest));
+  }
+  if (entries.isEmpty || !anyWords) return null;
+  entries.sort((a, b) => a.startMs.compareTo(b.startMs));
+
+  final out = <String>[];
+  for (var i = 0; i < entries.length; i++) {
+    final entry = entries[i];
+    final hasNext = i + 1 < entries.length;
+    int lineEnd;
+    if (hasNext) {
+      lineEnd = entries[i + 1].startMs;
+    } else if (totalDurationMs != null && totalDurationMs > entry.startMs) {
+      lineEnd = totalDurationMs;
+    } else {
+      lineEnd = entry.startMs + 3000;
+    }
+    if (lineEnd <= entry.startMs) lineEnd = entry.startMs + 1;
+
+    // (startMs, text) segments in singing order.
+    final segments = <(int, String)>[];
+    final rest = entry.rest;
+    final wordMatches = _wordTime.allMatches(rest).toList();
+    if (wordMatches.isEmpty) {
+      if (rest.trim().isNotEmpty) {
+        segments.add((entry.startMs, rest.trim()));
+      }
+    } else {
+      final prefix = rest.substring(0, wordMatches.first.start);
+      if (prefix.trim().isNotEmpty) {
+        segments.add((entry.startMs, prefix));
+      }
+      for (var w = 0; w < wordMatches.length; w++) {
+        final match = wordMatches[w];
+        final end =
+            w + 1 < wordMatches.length ? wordMatches[w + 1].start : rest.length;
+        final text = rest.substring(match.end, end);
+        if (text.isEmpty) continue;
+        var segStart = _stampMs(match);
+        if (segStart < entry.startMs) segStart = entry.startMs;
+        segments.add((segStart, text));
+      }
+    }
+    if (segments.isEmpty) continue;
+
+    final buffer = StringBuffer('[${entry.startMs},${lineEnd - entry.startMs}]');
+    for (var s = 0; s < segments.length; s++) {
+      final segStart = segments[s].$1;
+      final segEnd = s + 1 < segments.length ? segments[s + 1].$1 : lineEnd;
+      var dur = segEnd - segStart;
+      if (dur < 0) dur = 0;
+      buffer.write('${segments[s].$2}($segStart,$dur)');
+    }
+    out.add(buffer.toString());
+  }
+  return out.isEmpty ? null : out.join('\n');
 }
 
 int? _msValue(Object? value) {
@@ -440,34 +547,6 @@ String _lrcStamp(int milliseconds) {
   final seconds = ((clamped % 60000) ~/ 1000).toString().padLeft(2, '0');
   final centis = ((clamped % 1000) ~/ 10).toString().padLeft(2, '0');
   return '$minutes:$seconds.$centis';
-}
-
-/// Builds evenly-timed LRC from plain lyrics when a track has no real synced
-/// text. Lines are spread across [durationSeconds] so the synced view can
-/// highlight them just like genuine LRC. Returns null when there is no text,
-/// the duration is unknown, or the lines cannot be spaced at least one
-/// centisecond apart (callers then keep the plain view). Display-time only:
-/// synthesized text is never written back into the result or cache.
-String? synthesizeSyncedLrc(String? plain, int durationSeconds) {
-  final cleaned = stripPlainTimestamps(plain);
-  if (cleaned == null || durationSeconds <= 0) return null;
-  final lines = <String>[];
-  for (final line in cleaned.split('\n')) {
-    final text = line.trim();
-    if (text.isNotEmpty) lines.add(text);
-  }
-  if (lines.isEmpty) return null;
-
-  // Centisecond steps guarantee strictly increasing stamps after _lrcStamp
-  // (which truncates to centiseconds) and keep the last line before the end.
-  final stepCs = (durationSeconds * 100) ~/ lines.length;
-  if (stepCs < 1) return null;
-
-  final out = <String>[];
-  for (var i = 0; i < lines.length; i++) {
-    out.add('[${_lrcStamp(i * stepCs * 10)}]${lines[i]}');
-  }
-  return out.join('\n');
 }
 
 /// Converts an LRCLIB Lyricsfile (YAML) into enhanced LRC text, keeping
@@ -563,7 +642,7 @@ class LyricsService {
 
   /// Bumped when the search strategy changes so stale "not found" entries
   /// written by an older strategy are ignored while cached lyrics are kept.
-  static const int queryVersion = 3;
+  static const int queryVersion = 4;
 
   final AudioMetadataService _audioMetadata;
   final Future<Directory> Function() _documentsDirectory;

@@ -407,20 +407,15 @@ lines:
       expect(normalizeSyncedLrc(lrc), lrc);
     });
 
-    test('strips word-sync tags so only words are left on each line', () {
+    test('preserves word-sync tags so real word timing reaches the display', () {
       final lrc = normalizeSyncedLrc(
         '[00:01.00]<00:01.00>Hello <00:02.00>world\n'
         '[00:03.00]<00:03.00>Next <00:04.00>line',
       );
-      expect(lrc, '[00:01.00]Hello world\n[00:03.00]Next line');
-      expect(lrc, isNot(contains('<')));
-
-      // The normalized text is what the lyric view actually parses/displays.
-      final document = LyricDocument.parse(lrc!);
-      expect(document.lines.map((line) => line.text), ['Hello world', 'Next line']);
       expect(
-        document.lines.map((line) => line.start.inMilliseconds),
-        [1000, 3000],
+        lrc,
+        '[00:01.00]<00:01.00>Hello <00:02.00>world\n'
+        '[00:03.00]<00:03.00>Next <00:04.00>line',
       );
     });
 
@@ -436,17 +431,17 @@ lines:
       expect(normalizeSyncedLrc('[00:05:50]Hi'), '[00:05.50]Hi');
     });
 
-    test('keeps offset and timed lines but drops other LRC metadata', () {
+    test('applies the offset tag to every stamp and drops other metadata', () {
       expect(
         normalizeSyncedLrc(
           '[ti:Song]\n[ar:Artist]\n[offset:+250]\n'
           '[ti:Song][00:01.00]Hello\n[00:02.00]World',
         ),
-        '[offset:250]\n[00:01.00]Hello\n[00:02.00]World',
+        '[00:01.25]Hello\n[00:02.25]World',
       );
       expect(
         normalizeSyncedLrc('[offset:-120]\n[00:01.00]Hi'),
-        '[offset:-120]\n[00:01.00]Hi',
+        '[00:00.88]Hi',
       );
     });
 
@@ -483,59 +478,48 @@ lines:
     });
   });
 
-  group('Synthesized synced lyrics', () {
-    String textOf(String line) => line.replaceFirst(RegExp(r'^\[[^\]]+\]'), '');
-
-    int stampMs(String line) {
-      final match = RegExp(r'^\[(\d+):(\d+)\.(\d+)\]').firstMatch(line)!;
-      return int.parse(match.group(1)!) * 60000 +
-          int.parse(match.group(2)!) * 1000 +
-          int.parse(match.group(3)!) * 10;
-    }
-
-    test('keeps every line with increasing stamps inside the duration', () {
-      final lrc = synthesizeSyncedLrc('One\nTwo\nThree\nFour', 200)!;
-      final lines = lrc.split('\n');
-      expect(lines.length, 4);
-      expect(lines.map(textOf), ['One', 'Two', 'Three', 'Four']);
-
-      final stamps = lines.map(stampMs).toList();
-      expect(stamps.first, lessThan(5000));
-      for (var i = 1; i < stamps.length; i++) {
-        expect(stamps[i], greaterThan(stamps[i - 1]));
-      }
-      expect(stamps.last, lessThan(200000));
-
-      // The generated text is real, parseable LRC for the synced controller.
-      expect(LyricDocument.parse(lrc).lines.length, 4);
-    });
-
-    test('a single line lands at the start', () {
-      expect(synthesizeSyncedLrc('Only line', 180), '[00:00.00]Only line');
-    });
-
-    test('null for empty input or unknown duration', () {
-      expect(synthesizeSyncedLrc(null, 180), isNull);
-      expect(synthesizeSyncedLrc('', 180), isNull);
-      expect(synthesizeSyncedLrc('   \n\n ', 180), isNull);
-      expect(synthesizeSyncedLrc('One\nTwo', 0), isNull);
-      expect(synthesizeSyncedLrc('One\nTwo', -5), isNull);
-    });
-
-    test('strips dirty timestamps before spacing lines', () {
-      final lrc = synthesizeSyncedLrc(
-        '[00:01.00]One\n[00:05.00]Two\n[00:09.00]Three',
-        60,
+  group('Word-timed QRC conversion', () {
+    test('converts enhanced LRC word tags to real word timings', () {
+      final enhanced = normalizeSyncedLrc(
+        '[00:01.00]<00:01.00>Hello <00:02.00>world\n'
+        '[00:03.00]<00:03.00>Next <00:04.00>line',
       )!;
-      final lines = lrc.split('\n');
-      expect(lines.length, 3);
-      expect(lines.map(textOf), ['One', 'Two', 'Three']);
-      expect(stampMs(lines.last), lessThan(60000));
+      final qrc = qrcFromEnhancedLrc(enhanced, totalDurationMs: 6000)!;
+      final document = LyricDocument.parse(qrc);
+      expect(document.lines.length, 2);
+      final first = document.lines.first;
+      expect(first.text, 'Hello world');
+      expect(first.start.inMilliseconds, 1000);
+      expect(first.words!.map((w) => w.text), ['Hello ', 'world']);
+      expect(first.words!.map((w) => w.start.inMilliseconds), [1000, 2000]);
+      final last = document.lines.last;
+      expect(last.words!.map((w) => w.start.inMilliseconds), [3000, 4000]);
+      // The last word runs to the track end (6000ms).
+      expect(last.words!.last.end?.inMilliseconds, 6000);
     });
 
-    test('null when lines cannot be spaced within the duration', () {
-      final plain = List.generate(500, (i) => 'Line $i').join('\n');
-      expect(synthesizeSyncedLrc(plain, 2), isNull);
+    test('returns null when no line carries word tags', () {
+      expect(qrcFromEnhancedLrc('[00:01.00]Hello\n[00:02.00]World'), isNull);
+      expect(qrcFromEnhancedLrc(null), isNull);
+      expect(qrcFromEnhancedLrc(''), isNull);
+    });
+
+    test('applies the offset tag to line and word stamps', () {
+      final normalized = normalizeSyncedLrc(
+        '[offset:+250]\n[00:01.00]<00:01.00>Hello <00:02.00>world\n[00:03.00]Next',
+      );
+      expect(
+        normalized,
+        '[00:01.25]<00:01.25>Hello <00:02.25>world\n[00:03.25]Next',
+      );
+      expect(normalized, isNot(contains('[offset')));
+    });
+
+    test('clamps negative-shifted stamps at zero', () {
+      expect(
+        normalizeSyncedLrc('[offset:-1200]\n[00:01.00]Hi'),
+        '[00:00.00]Hi',
+      );
     });
   });
 }

@@ -44,11 +44,18 @@ void openPlayerScreen(BuildContext context) {
 
 // Apple Music's proven preset supplies the motion the player needs while
 // playing: staggered line scroll, a karaoke highlight that fills word by word,
-// word lift/float and countdown dots in long gaps. Its `simulateTiming` splits
-// plain LRC into words so karaoke works even without word-level timestamps.
-// Only the look is overridden to Sonora's yellow/white centred style.
+// word lift/float and countdown dots in long gaps. Word timing is never
+// simulated (`simulateTiming: false`): word-synced lyrics arrive as QRC with
+// real per-word times, and line-only lyrics highlight by line at their real
+// timestamp instead of drifting word-by-word. Only the look is overridden to
+// Sonora's yellow/white centred style.
 final LyricPreset _sonoraLyricPreset = LyricPresets.appleMusic.copyWith(
   highlight: const LyricHighlight.solid(SonoraColors.yellow, tailFadeWidth: 22),
+  wordEffects: const LyricWordEffects(
+    lift: 2.5,
+    floatAmplitude: 1.4,
+    simulateTiming: false,
+  ),
   activeTextStyle: const TextStyle(
     fontSize: 27,
     color: Colors.white,
@@ -965,9 +972,8 @@ class _LyricsPanel extends StatefulWidget {
 class _LyricsPanelState extends State<_LyricsPanel> {
   LyricController? _controller;
 
-  /// Track duration in seconds for synthesizing timing when only plain
-  /// lyrics were found. Falls back to the result/player duration when the
-  /// caller does not know it.
+  /// Track duration in seconds, used to cap the last word's timing when
+  /// converting word-synced LRC to QRC.
   int get _durationSeconds {
     var seconds = widget.durationSeconds;
     if (seconds <= 0) seconds = widget.result.durationSeconds;
@@ -978,29 +984,27 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   void initState() {
     super.initState();
-    // The parser leaves `<mm:ss.cc>` word tags in the line text, so feed it
-    // canonical, words-only LRC. Real synced lyrics keep their existing path.
-    var synced = normalizeSyncedLrc(widget.result.synced);
-    if (synced == null || synced.isEmpty) {
-      // No synced source anywhere: if the duration is known, spread the plain
-      // lines evenly so they highlight like real synced lyrics. Otherwise the
-      // plain block below is the only safe view.
-      final plain = stripPlainTimestamps(widget.result.plain) ??
-          stripPlainTimestamps(widget.result.synced);
-      synced = synthesizeSyncedLrc(plain, _durationSeconds);
-    }
-    if (synced != null && synced.isNotEmpty) {
+    // Canonical enhanced LRC (word tags preserved, [offset:] applied). When
+    // real word tags exist, convert to QRC so the view gets genuine per-word
+    // timing; line-only lyrics stay plain LRC and highlight by line. No
+    // synced source at all keeps the plain block view below — lines are
+    // never evenly spread across the track with invented timestamps.
+    final synced = normalizeSyncedLrc(widget.result.synced);
+    final totalMs = _durationSeconds > 0 ? _durationSeconds * 1000 : null;
+    final qrc = qrcFromEnhancedLrc(synced, totalDurationMs: totalMs);
+    final feed = qrc ?? synced;
+    if (feed != null && feed.isNotEmpty) {
       // Feed lyrics straight from the player's own clock via a progress
       // source: flutter_lyric then samples the (interpolated) just_audio
       // position on every display frame while playing, so a line becomes
       // active on the exact frame its timestamp is reached. The previous
-      // manual wiring only updated on the ≤200ms position-stream ticks
+      // manual wiring only updated on the <=200ms position-stream ticks
       // (and never marked the position as advancing, so the per-frame
       // sampler stayed off), making every line land late.
       _controller =
           LyricController(
             progressSource: _PlayerLyricProgressSource(widget.player.player),
-          )..load(synced);
+          )..load(feed);
     }
   }
 

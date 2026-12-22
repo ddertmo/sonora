@@ -43,6 +43,75 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
   int _bitrate = 320;
   String? _lastSuggestedName;
   JobManager? _manager;
+  String? _previewStreamUrl;
+  String? _previewUrl;
+  bool _previewLoading = false;
+
+  static String _previewIdFor(String url) => 'yt-preview:$url';
+
+  /// Resolves the direct audio stream for preview playback in parallel with
+  /// the fetch/download jobs, so the song can play while it downloads.
+  /// Best-effort: failures simply hide the preview button.
+  void _kickPreviewStream(String url) {
+    if (url.isEmpty) return;
+    if (_previewUrl == url && (_previewStreamUrl != null || _previewLoading)) {
+      return;
+    }
+    setState(() {
+      _previewUrl = url;
+      _previewStreamUrl = null;
+      _previewLoading = true;
+    });
+    unawaited(() async {
+      try {
+        final streamUrl =
+            await SonoraScope.of(context).ytdlp.getAudioStreamUrl(url);
+        if (!mounted || _previewUrl != url) return;
+        setState(() {
+          _previewStreamUrl = streamUrl;
+          _previewLoading = false;
+        });
+      } catch (_) {
+        if (!mounted || _previewUrl != url) return;
+        setState(() => _previewLoading = false);
+      }
+    }());
+  }
+
+  Future<void> _playPreview(VideoInfoModel? info) async {
+    final streamUrl = _previewStreamUrl;
+    if (streamUrl == null || _previewUrl != _url) return;
+    final services = SonoraScope.of(context);
+    final title = (info?.title.trim().isNotEmpty ?? false)
+        ? info!.title
+        : (_nameController.text.trim().isNotEmpty
+            ? _nameController.text.trim()
+            : 'YouTube preview');
+    final artist = info?.displayArtist ??
+        (_artistController.text.trim().isNotEmpty
+            ? _artistController.text.trim()
+            : '');
+    final track = LibraryTrack(
+      id: _previewIdFor(_url),
+      filePath: '',
+      fileName: '$artist - $title',
+      title: title,
+      artist: artist,
+      durationMs: (info?.durationSeconds ?? 0) * 1000,
+      addedAt: DateTime.fromMillisecondsSinceEpoch(0),
+      format: AudioFormat.mp3,
+      sizeBytes: 0,
+      sourceUrl: _url,
+      thumbnailUrl: info?.thumbnail,
+      streamUrl: streamUrl,
+    );
+    await services.player.setQueue(<LibraryTrack>[track]);
+    if (!mounted) return;
+    final error = services.player.error;
+    if (error != null) {
+      showSonoraSnack(context, error, isError: true);
+    }
+  }
 
   @override
   void dispose() {
@@ -74,6 +143,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
     if (_url.isNotEmpty && manager.previewFor(_url) == null) {
       manager.enqueueFetch(_url);
     }
+    if (_url.isNotEmpty) _kickPreviewStream(_url);
   }
 
   void _onManagerChanged() {
@@ -119,6 +189,7 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
       _lastSuggestedName = null;
     });
     _manager?.enqueueFetch(url);
+    _kickPreviewStream(url);
   }
 
   Future<void> _pasteUrl() async {
@@ -145,6 +216,16 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
 
     final finished = await job.done;
     if (!mounted) return;
+    // Hand a playing preview over to the downloaded file mid-song.
+    final finishedTrack = finished.finishedTrack;
+    if (finishedTrack != null) {
+      unawaited(
+        SonoraScope.of(context).player.replaceTrackKeepingPosition(
+              _previewIdFor(_url),
+              finishedTrack,
+            ),
+      );
+    }
     // The file is saved, but lyrics are looked up after the job completes.
     // Show the finishing step so this wait does not look frozen to the user.
     setState(() => _finishing = true);
@@ -308,6 +389,17 @@ class _DownloaderScreenState extends State<DownloaderScreen> {
                 ),
                 const SizedBox(height: 14),
                 _buildPreview(info, fetching, fetchError),
+                if (_previewStreamUrl != null && _previewUrl == _url) ...<Widget>[
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () => _playPreview(info),
+                      icon: const Icon(Icons.play_arrow_rounded, size: 20),
+                      label: const Text('Play while it downloads'),
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 20),
                 const SectionHeader(title: 'Song name'),
                 TextField(

@@ -240,6 +240,53 @@ class YtdlpService {
     }
   }
 
+  /// Resolves a direct best-audio stream URL for [url] (yt-dlp `-g`) so the
+  /// preview can play while fetch/download jobs run in the background.
+  /// Stream URLs expire, so callers should treat the result as short-lived.
+  Future<String> getAudioStreamUrl(String url) async {
+    if (kIsWeb) {
+      throw const SonoraException(
+        'ENGINE_UNAVAILABLE',
+        'Streaming previews need the Android app.',
+      );
+    }
+    await initEngine();
+    try {
+      final result = await _channel
+          .invokeMapMethod<String, dynamic>('getStreamUrl', <String, dynamic>{
+        'url': url,
+      }).timeout(const Duration(seconds: 90));
+      final streamUrl = result?['streamUrl']?.toString() ?? '';
+      if (streamUrl.isEmpty) {
+        throw const SonoraException(
+          'YTDLP_ERROR',
+          'The engine returned no audio stream.',
+        );
+      }
+      return streamUrl;
+    } on SonoraException {
+      rethrow;
+    } on PlatformException catch (error) {
+      _recordError('getStreamUrl', error.code, error.message, error.details);
+      final mapped = mapError(
+        code: error.code,
+        message: error.message,
+        details: error.details?.toString(),
+        context: 'ytdlp.getStreamUrl',
+      );
+      throw SonoraException(
+        error.code,
+        mapped.message,
+        details: mapped.diagnostics,
+      );
+    } on TimeoutException {
+      throw const SonoraException(
+        'YTDLP_ERROR',
+        'Getting the audio stream timed out. Check your connection.',
+      );
+    }
+  }
+
   /// Runs a YouTube-style search through the app's yt-dlp engine and
   /// returns the parsed results. Uses `execute` + `--dump-single-json` on the
   /// native side (never `getInfo`, which is for a single video).
