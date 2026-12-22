@@ -18,10 +18,6 @@ import android.provider.Settings
 import android.content.pm.PackageInfo
 import android.util.Base64
 import androidx.core.content.FileProvider
-import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.PeriodicWorkRequestBuilder
-import androidx.work.WorkManager
-import java.util.concurrent.TimeUnit
 import android.provider.MediaStore
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -530,15 +526,7 @@ class MainActivity : AudioServiceActivity() {
             }
 
             "schedulePreviewCheck" -> {
-                val request = PeriodicWorkRequestBuilder<NextPostPreviewWorker>(
-                    6,
-                    TimeUnit.HOURS,
-                ).build()
-                WorkManager.getInstance(this).enqueueUniquePeriodicWork(
-                    "next_post_preview_check",
-                    ExistingPeriodicWorkPolicy.KEEP,
-                    request,
-                )
+                // Disabled: background preview worker removed for startup stability.
                 result.success(true)
             }
 

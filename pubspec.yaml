@@ -1,7 +1,7 @@
 name: sonora
 description: "Sonora — Paste. Download. Listen."
 publish_to: 'none'
-version: 1.0.1+2032
+version: 1.0.1+2033
 
 environment:
   sdk: ^3.14.0
