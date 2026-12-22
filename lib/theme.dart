@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'models.dart';
+
 class SonoraColors {
   static const Color background = Color(0xFF0B0B0F);
   static const Color surface = Color(0xFF15151D);
@@ -19,32 +21,164 @@ class SonoraColors {
   );
 }
 
-ThemeData buildSonoraTheme() {
-  const scheme = ColorScheme.dark(
-    primary: SonoraColors.yellow,
-    onPrimary: SonoraColors.background,
-    secondary: SonoraColors.orange,
-    onSecondary: SonoraColors.background,
+/// Aki theme accent: pink background overlay and blue moving-lyrics color.
+const Color akiPink = Color(0xFFFF76A4);
+const Color akiBlue = Color(0xFF40B3EC);
+
+/// Photo shown behind the whole app when the Aki theme is selected.
+const String akiBackgroundAsset = 'assets/aki/background.jpg';
+
+/// The colors one theme uses. Dark is the original Sonora look; Aki keeps
+/// dark readable surfaces but swaps the accent and lyrics highlight to the
+/// Aki blue and shows the photo background (pink overlay applied in main).
+class SonoraPalette extends ThemeExtension<SonoraPalette> {
+  const SonoraPalette({
+    required this.background,
+    required this.surface,
+    required this.surfaceAlt,
+    required this.border,
+    required this.accent,
+    required this.secondaryAccent,
+    required this.text,
+    required this.muted,
+    required this.danger,
+    required this.success,
+    required this.lyricHighlight,
+    required this.showBackgroundImage,
+  });
+
+  static const SonoraPalette dark = SonoraPalette(
+    background: SonoraColors.background,
     surface: SonoraColors.surface,
-    onSurface: SonoraColors.text,
-    error: SonoraColors.danger,
+    surfaceAlt: SonoraColors.surfaceAlt,
+    border: SonoraColors.border,
+    accent: SonoraColors.yellow,
+    secondaryAccent: SonoraColors.orange,
+    text: SonoraColors.text,
+    muted: SonoraColors.muted,
+    danger: SonoraColors.danger,
+    success: SonoraColors.success,
+    lyricHighlight: SonoraColors.yellow,
+    showBackgroundImage: false,
+  );
+
+  static const SonoraPalette aki = SonoraPalette(
+    background: akiPink,
+    surface: Color(0xD1261220),
+    surfaceAlt: Color(0xD9361C2E),
+    border: Color(0x66FFCFE0),
+    accent: akiBlue,
+    secondaryAccent: akiBlue,
+    text: SonoraColors.text,
+    muted: Color(0xFFE8C9D4),
+    danger: SonoraColors.danger,
+    success: SonoraColors.success,
+    lyricHighlight: akiBlue,
+    showBackgroundImage: true,
+  );
+
+  static SonoraPalette forMode(AppThemeMode mode) =>
+      mode == AppThemeMode.aki ? aki : dark;
+
+  static SonoraPalette of(BuildContext context) =>
+      Theme.of(context).extension<SonoraPalette>() ?? dark;
+
+  final Color background;
+  final Color surface;
+  final Color surfaceAlt;
+  final Color border;
+  final Color accent;
+  final Color secondaryAccent;
+  final Color text;
+  final Color muted;
+  final Color danger;
+  final Color success;
+  final Color lyricHighlight;
+  final bool showBackgroundImage;
+
+  @override
+  SonoraPalette copyWith({
+    Color? background,
+    Color? surface,
+    Color? surfaceAlt,
+    Color? border,
+    Color? accent,
+    Color? secondaryAccent,
+    Color? text,
+    Color? muted,
+    Color? danger,
+    Color? success,
+    Color? lyricHighlight,
+    bool? showBackgroundImage,
+  }) {
+    return SonoraPalette(
+      background: background ?? this.background,
+      surface: surface ?? this.surface,
+      surfaceAlt: surfaceAlt ?? this.surfaceAlt,
+      border: border ?? this.border,
+      accent: accent ?? this.accent,
+      secondaryAccent: secondaryAccent ?? this.secondaryAccent,
+      text: text ?? this.text,
+      muted: muted ?? this.muted,
+      danger: danger ?? this.danger,
+      success: success ?? this.success,
+      lyricHighlight: lyricHighlight ?? this.lyricHighlight,
+      showBackgroundImage: showBackgroundImage ?? this.showBackgroundImage,
+    );
+  }
+
+  @override
+  SonoraPalette lerp(ThemeExtension<SonoraPalette>? other, double t) {
+    if (other is! SonoraPalette) return this;
+    Color mix(Color a, Color b) => Color.lerp(a, b, t) ?? a;
+    return SonoraPalette(
+      background: mix(background, other.background),
+      surface: mix(surface, other.surface),
+      surfaceAlt: mix(surfaceAlt, other.surfaceAlt),
+      border: mix(border, other.border),
+      accent: mix(accent, other.accent),
+      secondaryAccent: mix(secondaryAccent, other.secondaryAccent),
+      text: mix(text, other.text),
+      muted: mix(muted, other.muted),
+      danger: mix(danger, other.danger),
+      success: mix(success, other.success),
+      lyricHighlight: mix(lyricHighlight, other.lyricHighlight),
+      showBackgroundImage: t < 0.5
+          ? showBackgroundImage
+          : other.showBackgroundImage,
+    );
+  }
+}
+
+ThemeData buildSonoraTheme({SonoraPalette palette = SonoraPalette.dark}) {
+  final scaffoldColor = palette.showBackgroundImage
+      ? Colors.transparent
+      : palette.background;
+  final scheme = ColorScheme.dark(
+    primary: palette.accent,
+    onPrimary: SonoraColors.background,
+    secondary: palette.secondaryAccent,
+    onSecondary: SonoraColors.background,
+    surface: palette.surface,
+    onSurface: palette.text,
+    error: palette.danger,
     onError: SonoraColors.background,
   );
 
   final base = ThemeData.dark(useMaterial3: true);
 
   return base.copyWith(
+    extensions: <ThemeExtension<dynamic>>[palette],
     colorScheme: scheme,
-    scaffoldBackgroundColor: SonoraColors.background,
-    canvasColor: SonoraColors.background,
-    dividerColor: SonoraColors.border,
-    splashColor: SonoraColors.yellow.withValues(alpha: 0.08),
-    highlightColor: SonoraColors.yellow.withValues(alpha: 0.05),
+    scaffoldBackgroundColor: scaffoldColor,
+    canvasColor: palette.showBackgroundImage
+        ? palette.surface
+        : palette.background,
+    dividerColor: palette.border,
+    splashColor: palette.accent.withValues(alpha: 0.08),
+    highlightColor: palette.accent.withValues(alpha: 0.05),
     textTheme: base.textTheme
-        .apply(
-          bodyColor: SonoraColors.text,
-          displayColor: SonoraColors.text,
-        )
+        .apply(bodyColor: palette.text, displayColor: palette.text)
         .copyWith(
           headlineMedium: const TextStyle(
             fontWeight: FontWeight.w800,
@@ -56,27 +190,24 @@ ThemeData buildSonoraTheme() {
           ),
           titleLarge: const TextStyle(fontWeight: FontWeight.w700),
           titleMedium: const TextStyle(fontWeight: FontWeight.w600),
-          bodySmall: const TextStyle(color: SonoraColors.muted),
-          labelSmall: const TextStyle(
-            color: SonoraColors.muted,
-            letterSpacing: 0.6,
-          ),
+          bodySmall: TextStyle(color: palette.muted),
+          labelSmall: TextStyle(color: palette.muted, letterSpacing: 0.6),
         ),
-    appBarTheme: const AppBarTheme(
-      backgroundColor: SonoraColors.background,
-      foregroundColor: SonoraColors.text,
+    appBarTheme: AppBarTheme(
+      backgroundColor: scaffoldColor,
+      foregroundColor: palette.text,
       elevation: 0,
       centerTitle: false,
       surfaceTintColor: Colors.transparent,
       titleTextStyle: TextStyle(
-        color: SonoraColors.text,
+        color: palette.text,
         fontSize: 20,
         fontWeight: FontWeight.w700,
       ),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: SonoraColors.surface,
-      indicatorColor: SonoraColors.yellow.withValues(alpha: 0.16),
+      backgroundColor: palette.surface,
+      indicatorColor: palette.accent.withValues(alpha: 0.16),
       surfaceTintColor: Colors.transparent,
       height: 68,
       labelTextStyle: WidgetStateProperty.resolveWith((states) {
@@ -84,64 +215,61 @@ ThemeData buildSonoraTheme() {
         return TextStyle(
           fontSize: 11,
           fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-          color: selected ? SonoraColors.yellow : SonoraColors.muted,
+          color: selected ? palette.accent : palette.muted,
         );
       }),
       iconTheme: WidgetStateProperty.resolveWith((states) {
         final selected = states.contains(WidgetState.selected);
         return IconThemeData(
-          color: selected ? SonoraColors.yellow : SonoraColors.muted,
+          color: selected ? palette.accent : palette.muted,
           size: 24,
         );
       }),
     ),
     inputDecorationTheme: InputDecorationTheme(
       filled: true,
-      fillColor: SonoraColors.surfaceAlt,
-      hintStyle: const TextStyle(color: SonoraColors.muted),
-      prefixIconColor: SonoraColors.muted,
-      suffixIconColor: SonoraColors.muted,
+      fillColor: palette.surfaceAlt,
+      hintStyle: TextStyle(color: palette.muted),
+      prefixIconColor: palette.muted,
+      suffixIconColor: palette.muted,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: SonoraColors.border),
+        borderSide: BorderSide(color: palette.border),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: SonoraColors.border),
+        borderSide: BorderSide(color: palette.border),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: SonoraColors.yellow, width: 1.4),
+        borderSide: BorderSide(color: palette.accent, width: 1.4),
       ),
       errorBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(16),
-        borderSide: const BorderSide(color: SonoraColors.danger),
+        borderSide: BorderSide(color: palette.danger),
       ),
     ),
     chipTheme: ChipThemeData(
-      backgroundColor: SonoraColors.surfaceAlt,
-      selectedColor: SonoraColors.yellow.withValues(alpha: 0.18),
-      disabledColor: SonoraColors.surfaceAlt.withValues(alpha: 0.5),
-      side: const BorderSide(color: SonoraColors.border),
+      backgroundColor: palette.surfaceAlt,
+      selectedColor: palette.accent.withValues(alpha: 0.18),
+      disabledColor: palette.surfaceAlt.withValues(alpha: 0.5),
+      side: BorderSide(color: palette.border),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      labelStyle: const TextStyle(
-        color: SonoraColors.text,
-        fontWeight: FontWeight.w600,
-      ),
-      secondaryLabelStyle: const TextStyle(
-        color: SonoraColors.yellow,
+      labelStyle: TextStyle(color: palette.text, fontWeight: FontWeight.w600),
+      secondaryLabelStyle: TextStyle(
+        color: palette.accent,
         fontWeight: FontWeight.w700,
       ),
-      checkmarkColor: SonoraColors.yellow,
+      checkmarkColor: palette.accent,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: SonoraColors.yellow,
+        backgroundColor: palette.accent,
         foregroundColor: SonoraColors.background,
-        disabledBackgroundColor: SonoraColors.surfaceAlt,
-        disabledForegroundColor: SonoraColors.muted,
+        disabledBackgroundColor: palette.surfaceAlt,
+        disabledForegroundColor: palette.muted,
         minimumSize: const Size(0, 50),
         textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
@@ -149,47 +277,47 @@ ThemeData buildSonoraTheme() {
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: SonoraColors.text,
-        side: const BorderSide(color: SonoraColors.border),
+        foregroundColor: palette.text,
+        side: BorderSide(color: palette.border),
         minimumSize: const Size(0, 46),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
       ),
     ),
     textButtonTheme: TextButtonThemeData(
-      style: TextButton.styleFrom(foregroundColor: SonoraColors.yellow),
+      style: TextButton.styleFrom(foregroundColor: palette.accent),
     ),
-    sliderTheme: const SliderThemeData(
-      activeTrackColor: SonoraColors.yellow,
-      inactiveTrackColor: SonoraColors.border,
-      thumbColor: SonoraColors.yellow,
-      overlayColor: Color(0x33FFC107),
+    sliderTheme: SliderThemeData(
+      activeTrackColor: palette.accent,
+      inactiveTrackColor: palette.border,
+      thumbColor: palette.accent,
+      overlayColor: palette.accent.withValues(alpha: 0.2),
       trackHeight: 3,
     ),
-    progressIndicatorTheme: const ProgressIndicatorThemeData(
-      color: SonoraColors.yellow,
-      linearTrackColor: SonoraColors.border,
-      circularTrackColor: SonoraColors.border,
+    progressIndicatorTheme: ProgressIndicatorThemeData(
+      color: palette.accent,
+      linearTrackColor: palette.border,
+      circularTrackColor: palette.border,
     ),
     snackBarTheme: SnackBarThemeData(
-      backgroundColor: SonoraColors.surfaceAlt,
-      contentTextStyle: const TextStyle(color: SonoraColors.text),
+      backgroundColor: palette.surfaceAlt,
+      contentTextStyle: TextStyle(color: palette.text),
       behavior: SnackBarBehavior.floating,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-      actionTextColor: SonoraColors.yellow,
+      actionTextColor: palette.accent,
     ),
     dialogTheme: DialogThemeData(
-      backgroundColor: SonoraColors.surface,
+      backgroundColor: palette.surface,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
     ),
-    iconTheme: const IconThemeData(color: SonoraColors.text),
-    listTileTheme: const ListTileThemeData(
-      iconColor: SonoraColors.muted,
-      textColor: SonoraColors.text,
-      contentPadding: EdgeInsets.symmetric(horizontal: 16),
+    iconTheme: IconThemeData(color: palette.text),
+    listTileTheme: ListTileThemeData(
+      iconColor: palette.muted,
+      textColor: palette.text,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16),
     ),
     popupMenuTheme: PopupMenuThemeData(
-      color: SonoraColors.surfaceAlt,
+      color: palette.surfaceAlt,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
     ),

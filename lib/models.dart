@@ -683,6 +683,21 @@ String saveDestinationFooter(
   }
 }
 
+/// Visual theme chosen in Settings → Appearance. Dark is the default
+/// Sonora look; Aki adds the photo background with pink overlay.
+enum AppThemeMode { dark, aki }
+
+AppThemeMode appThemeModeFromName(
+  String? value, {
+  AppThemeMode fallback = AppThemeMode.dark,
+}) {
+  if (value == null) return fallback;
+  for (final mode in AppThemeMode.values) {
+    if (mode.name == value) return mode;
+  }
+  return fallback;
+}
+
 class AppSettings {
   const AppSettings({
     this.defaultFormat = AudioFormat.mp3,
@@ -690,6 +705,7 @@ class AppSettings {
     this.saveDestination = SaveDestination.phoneMusic,
     this.customFolderUri = '',
     this.customFolderName = '',
+    this.themeMode = AppThemeMode.dark,
   });
 
   final AudioFormat defaultFormat;
@@ -697,6 +713,7 @@ class AppSettings {
   final SaveDestination saveDestination;
   final String customFolderUri;
   final String customFolderName;
+  final AppThemeMode themeMode;
 
   AppSettings copyWith({
     AudioFormat? defaultFormat,
@@ -704,6 +721,7 @@ class AppSettings {
     SaveDestination? saveDestination,
     String? customFolderUri,
     String? customFolderName,
+    AppThemeMode? themeMode,
   }) {
     return AppSettings(
       defaultFormat: defaultFormat ?? this.defaultFormat,
@@ -711,6 +729,7 @@ class AppSettings {
       saveDestination: saveDestination ?? this.saveDestination,
       customFolderUri: customFolderUri ?? this.customFolderUri,
       customFolderName: customFolderName ?? this.customFolderName,
+      themeMode: themeMode ?? this.themeMode,
     );
   }
 }

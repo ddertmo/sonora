@@ -23,7 +23,9 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.sonora.app"
+        // Aki branch: a different applicationId (same "Sonora" app name) so
+        // this build installs next to — never over — the main Sonora app.
+        applicationId = "com.sonora.app.aki"
         minSdk = 24
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode

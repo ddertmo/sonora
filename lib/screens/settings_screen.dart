@@ -800,36 +800,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
               ),
               const SizedBox(height: 20),
               const SectionHeader(title: 'Appearance'),
-              const SurfaceCard(
-                child: Row(
-                  children: <Widget>[
-                    Icon(Icons.dark_mode_rounded, color: SonoraColors.yellow),
-                    SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            'Dark theme',
-                            style: TextStyle(fontWeight: FontWeight.w700),
+              ListenableBuilder(
+                listenable: SonoraScope.of(context).settings,
+                builder: (context, _) {
+                  final settings = SonoraScope.of(context).settings;
+                  final selected = settings.value.themeMode;
+                  final accent = SonoraPalette.of(context).accent;
+                  return SurfaceCard(
+                    padding: EdgeInsets.zero,
+                    child: Column(
+                      children: <Widget>[
+                        ListTile(
+                          leading: const Icon(
+                            Icons.dark_mode_rounded,
+                            color: SonoraColors.yellow,
                           ),
-                          Text(
-                            'Sonora is designed dark, always.',
-                            style: TextStyle(
-                              color: SonoraColors.muted,
-                              fontSize: 11,
-                            ),
+                          title: const Text('Dark theme'),
+                          subtitle: const Text(
+                            'The classic Sonora look. Default.',
                           ),
-                        ],
-                      ),
+                          trailing: selected == AppThemeMode.dark
+                              ? Icon(Icons.check_circle_rounded, color: accent)
+                              : null,
+                          onTap: () => settings.setThemeMode(AppThemeMode.dark),
+                        ),
+                        ListTile(
+                          leading: const Icon(
+                            Icons.photo_rounded,
+                            color: akiBlue,
+                          ),
+                          title: const Text('Aki theme'),
+                          subtitle: const Text(
+                            'Photo background with pink overlay.',
+                          ),
+                          trailing: selected == AppThemeMode.aki
+                              ? Icon(Icons.check_circle_rounded, color: accent)
+                              : null,
+                          onTap: () => settings.setThemeMode(AppThemeMode.aki),
+                        ),
+                      ],
                     ),
-                    Icon(
-                      Icons.lock_outline_rounded,
-                      size: 16,
-                      color: SonoraColors.muted,
-                    ),
-                  ],
-                ),
+                  );
+                },
               ),
               const SizedBox(height: 20),
               const SectionHeader(title: 'About'),

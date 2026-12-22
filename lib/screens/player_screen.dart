@@ -46,9 +46,11 @@ void openPlayerScreen(BuildContext context) {
 // playing: staggered line scroll, a karaoke highlight that fills word by word,
 // word lift/float and countdown dots in long gaps. Its `simulateTiming` splits
 // plain LRC into words so karaoke works even without word-level timestamps.
-// Only the look is overridden to Sonora's yellow/white centred style.
-final LyricPreset _sonoraLyricPreset = LyricPresets.appleMusic.copyWith(
-  highlight: const LyricHighlight.solid(SonoraColors.yellow, tailFadeWidth: 22),
+// Only the look is overridden to Sonora's palette/white centred style:
+// yellow in the Dark theme, Aki blue (#40B3EC) in the Aki theme.
+LyricPreset _lyricPresetFor(SonoraPalette palette) =>
+    LyricPresets.appleMusic.copyWith(
+  highlight: LyricHighlight.solid(palette.lyricHighlight, tailFadeWidth: 22),
   activeTextStyle: const TextStyle(
     fontSize: 27,
     color: Colors.white,
@@ -158,8 +160,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
   Widget build(BuildContext context) {
     final services = SonoraScope.of(context);
     final player = services.player;
+    final palette = SonoraPalette.of(context);
     return Scaffold(
-      backgroundColor: SonoraColors.background,
+      backgroundColor: palette.showBackgroundImage
+          ? Colors.transparent
+          : SonoraColors.background,
       body: ListenableBuilder(
         listenable: player,
         builder: (context, _) {
@@ -1022,7 +1027,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
 
     return LyricView(
       controller: controller,
-      preset: _sonoraLyricPreset,
+      preset: _lyricPresetFor(SonoraPalette.of(context)),
       onLineTap: (line) => widget.player.seek(line.seekPosition),
     );
   }

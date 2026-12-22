@@ -13,6 +13,7 @@ class SettingsStore extends ChangeNotifier {
   static const String saveDestinationKey = 'sonora_save_destination';
   static const String customFolderUriKey = 'sonora_custom_folder_uri';
   static const String customFolderNameKey = 'sonora_custom_folder_name';
+  static const String themeModeKey = 'sonora_theme_mode';
 
   final SharedPreferences _prefs;
   AppSettings _settings = const AppSettings();
@@ -33,6 +34,7 @@ class SettingsStore extends ChangeNotifier {
       saveDestination: destination,
       customFolderUri: _prefs.getString(customFolderUriKey) ?? '',
       customFolderName: _prefs.getString(customFolderNameKey) ?? '',
+      themeMode: appThemeModeFromName(_prefs.getString(themeModeKey)),
     );
     notifyListeners();
   }
@@ -47,6 +49,12 @@ class SettingsStore extends ChangeNotifier {
     _settings = _settings.copyWith(defaultBitrate: bitrate);
     notifyListeners();
     await _prefs.setInt(bitrateKey, bitrate);
+  }
+
+  Future<void> setThemeMode(AppThemeMode mode) async {
+    _settings = _settings.copyWith(themeMode: mode);
+    notifyListeners();
+    await _prefs.setString(themeModeKey, mode.name);
   }
 
   Future<void> setSaveDestination(SaveDestination destination) async {
@@ -68,7 +76,10 @@ class SettingsStore extends ChangeNotifier {
       customFolderName: name,
     );
     notifyListeners();
-    await _prefs.setString(saveDestinationKey, SaveDestination.customFolder.name);
+    await _prefs.setString(
+      saveDestinationKey,
+      SaveDestination.customFolder.name,
+    );
     await _prefs.setString(customFolderUriKey, uri);
     await _prefs.setString(customFolderNameKey, name);
   }

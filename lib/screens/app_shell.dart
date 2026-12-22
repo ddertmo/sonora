@@ -199,6 +199,7 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final services = SonoraScope.of(context);
+    final palette = SonoraPalette.of(context);
     return PopScope(
       canPop: _index == 0,
       onPopInvokedWithResult: (didPop, result) {
@@ -207,6 +208,9 @@ class _AppShellState extends State<AppShell> with WidgetsBindingObserver {
         }
       },
       child: Scaffold(
+        backgroundColor: palette.showBackgroundImage
+            ? Colors.transparent
+            : SonoraColors.background,
         body: Column(
           children: <Widget>[
             Expanded(
