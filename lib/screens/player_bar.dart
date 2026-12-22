@@ -98,7 +98,7 @@ class _PlayerBarState extends State<PlayerBar> {
                               ? Icons.pause_circle_filled_rounded
                               : Icons.play_circle_fill_rounded,
                           key: ValueKey<bool>(playing),
-                          color: SonoraColors.yellow,
+                          color: context.palette.accent,
                           size: 36,
                         ),
                       ),

@@ -480,7 +480,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         Text(
                           '${library.tracks.length} tracks',
                           style: const TextStyle(
-                            color: SonoraColors.yellow,
+                            color: context.palette.accent,
                             fontWeight: FontWeight.w700,
                             fontSize: 12,
                           ),
@@ -510,7 +510,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   children: <Widget>[
                     Icon(
                       Icons.notifications_active_outlined,
-                      color: SonoraColors.yellow,
+                      color: context.palette.accent,
                       size: 20,
                     ),
                     SizedBox(width: 10),
@@ -552,7 +552,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: <Widget>[
                         const Icon(
                           Icons.system_update_rounded,
-                          color: SonoraColors.yellow,
+                          color: context.palette.accent,
                           size: 20,
                         ),
                         const SizedBox(width: 10),
@@ -588,7 +588,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                               'v${_availableUpdate!.versionName} available',
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: SonoraColors.yellow,
+                                color: context.palette.accent,
                                 fontWeight: FontWeight.w700,
                                 fontSize: 12,
                               ),
@@ -643,7 +643,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: <Widget>[
                         const Icon(
                           Icons.terminal_rounded,
-                          color: SonoraColors.yellow,
+                          color: context.palette.accent,
                           size: 20,
                         ),
                         const SizedBox(width: 10),
@@ -676,8 +676,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
                             _version,
                             style: TextStyle(
                               color: _versionUnavailable
-                                  ? SonoraColors.orange
-                                  : SonoraColors.yellow,
+                                  ? context.palette.secondaryAccent
+                                  : context.palette.accent,
                               fontWeight: FontWeight.w700,
                               fontSize: 12,
                             ),
@@ -740,7 +740,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       children: <Widget>[
                         const Icon(
                           Icons.bug_report_outlined,
-                          color: SonoraColors.yellow,
+                          color: context.palette.accent,
                           size: 20,
                         ),
                         const SizedBox(width: 10),
@@ -813,7 +813,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                         ListTile(
                           leading: const Icon(
                             Icons.dark_mode_rounded,
-                            color: SonoraColors.yellow,
+                            color: context.palette.accent,
                           ),
                           title: const Text('Dark theme'),
                           subtitle: const Text(
@@ -969,7 +969,7 @@ class _DestinationTile extends StatelessWidget {
               selected
                   ? Icons.radio_button_checked_rounded
                   : Icons.radio_button_unchecked_rounded,
-              color: selected ? SonoraColors.yellow : SonoraColors.muted,
+              color: selected ? context.palette.accent : SonoraColors.muted,
               size: 20,
             ),
             const SizedBox(width: 12),
@@ -993,13 +993,13 @@ class _DestinationTile extends StatelessWidget {
                             vertical: 1.5,
                           ),
                           decoration: BoxDecoration(
-                            color: SonoraColors.yellow.withValues(alpha: 0.14),
+                            color: context.palette.accent.withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             badge!,
                             style: const TextStyle(
-                              color: SonoraColors.yellow,
+                              color: context.palette.accent,
                               fontSize: 8.5,
                               fontWeight: FontWeight.w800,
                               letterSpacing: 0.4,
@@ -1110,7 +1110,7 @@ class _DiagnosticTile extends StatelessWidget {
               child: Text(
                 '${entry.channel}/${entry.method}',
                 style: const TextStyle(
-                  color: SonoraColors.yellow,
+                  color: context.palette.accent,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w700,
                 ),

@@ -136,7 +136,7 @@ class JobProgressCard extends StatelessWidget {
                 Text(
                   '$percent%',
                   style: const TextStyle(
-                    color: SonoraColors.yellow,
+                    color: context.palette.accent,
                     fontWeight: FontWeight.w800,
                   ),
                 ),
@@ -399,7 +399,7 @@ class _ActiveJobRow extends StatelessWidget {
             job.status == JobStatus.running
                 ? Icons.sync_rounded
                 : Icons.schedule_rounded,
-            color: SonoraColors.yellow,
+            color: context.palette.accent,
             size: 19,
           ),
           const SizedBox(width: 10),
@@ -465,8 +465,8 @@ class _HistoryJobRow extends StatelessWidget {
         (Icons.check_circle_outline_rounded, SonoraColors.success),
       TaskStatus.failed => (Icons.error_outline_rounded, SonoraColors.danger),
       TaskStatus.canceled => (Icons.stop_circle_outlined, SonoraColors.muted),
-      TaskStatus.running => (Icons.sync_rounded, SonoraColors.yellow),
-      TaskStatus.queued => (Icons.schedule_rounded, SonoraColors.yellow),
+      TaskStatus.running => (Icons.sync_rounded, context.palette.accent),
+      TaskStatus.queued => (Icons.schedule_rounded, context.palette.accent),
     };
     return SurfaceCard(
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
@@ -502,7 +502,7 @@ class _HistoryJobRow extends StatelessWidget {
             IconButton(
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded, size: 18),
-              color: SonoraColors.yellow,
+              color: context.palette.accent,
               tooltip: 'Retry',
               visualDensity: VisualDensity.compact,
             )

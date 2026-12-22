@@ -1,13 +1,22 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:just_audio_background/just_audio_background.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'app_scope.dart';
+import 'models.dart';
 import 'screens/app_shell.dart';
 import 'services.dart';
+import 'settings_store.dart';
 import 'theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  // Notification tint follows the saved theme (yellow in Dark, Aki blue in
+  // Aki); read directly from prefs because init runs before services exist.
+  final initialPrefs = await SharedPreferences.getInstance();
+  final initialPalette = SonoraPalette.forMode(
+    appThemeModeFromName(initialPrefs.getString(SettingsStore.themeModeKey)),
+  );
   await JustAudioBackground.init(
     androidNotificationChannelId: 'com.sonora.app.aki.playback',
     androidNotificationChannelName: 'Sonora playback',
@@ -26,7 +35,7 @@ Future<void> main() async {
     // icon animation; the app can only supply its tint and ready-to-show
     // artwork. Preload a downscaled cover so the card never opens blank, and
     // tint it Sonora yellow while the track metadata drives its progress.
-    notificationColor: SonoraColors.yellow,
+    notificationColor: initialPalette.accent,
     preloadArtwork: true,
     artDownscaleWidth: 512,
     artDownscaleHeight: 512,

@@ -275,7 +275,7 @@ Future<bool> showSonoraConfirmModal(
       useRootNavigator: true,
       builder: (dialogContext) {
         return _ModalFrame(
-          accent: destructive ? SonoraColors.danger : SonoraColors.yellow,
+          accent: destructive ? SonoraColors.danger : context.palette.accent,
           icon: destructive
               ? Icons.delete_outline_rounded
               : Icons.help_outline_rounded,

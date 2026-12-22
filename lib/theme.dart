@@ -45,6 +45,7 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
     required this.success,
     required this.lyricHighlight,
     required this.showBackgroundImage,
+    required this.gradient,
   });
 
   static const SonoraPalette dark = SonoraPalette(
@@ -60,6 +61,7 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
     success: SonoraColors.success,
     lyricHighlight: SonoraColors.yellow,
     showBackgroundImage: false,
+    gradient: SonoraColors.accentGradient,
   );
 
   static const SonoraPalette aki = SonoraPalette(
@@ -75,6 +77,11 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
     success: SonoraColors.success,
     lyricHighlight: akiBlue,
     showBackgroundImage: true,
+    gradient: LinearGradient(
+      colors: <Color>[akiBlue, Color(0xFF8ED4F7)],
+      begin: Alignment.topLeft,
+      end: Alignment.bottomRight,
+    ),
   );
 
   static SonoraPalette forMode(AppThemeMode mode) =>
@@ -95,6 +102,7 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
   final Color success;
   final Color lyricHighlight;
   final bool showBackgroundImage;
+  final LinearGradient gradient;
 
   @override
   SonoraPalette copyWith({
@@ -110,6 +118,7 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
     Color? success,
     Color? lyricHighlight,
     bool? showBackgroundImage,
+    LinearGradient? gradient,
   }) {
     return SonoraPalette(
       background: background ?? this.background,
@@ -124,6 +133,7 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
       success: success ?? this.success,
       lyricHighlight: lyricHighlight ?? this.lyricHighlight,
       showBackgroundImage: showBackgroundImage ?? this.showBackgroundImage,
+      gradient: gradient ?? this.gradient,
     );
   }
 
@@ -146,8 +156,14 @@ class SonoraPalette extends ThemeExtension<SonoraPalette> {
       showBackgroundImage: t < 0.5
           ? showBackgroundImage
           : other.showBackgroundImage,
+      gradient: t < 0.5 ? gradient : other.gradient,
     );
   }
+}
+
+/// Convenience so widgets can read the active palette as `context.palette`.
+extension SonoraPaletteContext on BuildContext {
+  SonoraPalette get palette => SonoraPalette.of(this);
 }
 
 ThemeData buildSonoraTheme({SonoraPalette palette = SonoraPalette.dark}) {

@@ -294,21 +294,21 @@ class _ConverterScreenState extends State<ConverterScreen> {
                 onTap: busy ? null : _pickFile,
                 borderColor: picked == null
                     ? SonoraColors.border
-                    : SonoraColors.yellow.withValues(alpha: 0.4),
+                    : context.palette.accent.withValues(alpha: 0.4),
                 child: Row(
                   children: <Widget>[
                     Container(
                       width: 50,
                       height: 50,
                       decoration: BoxDecoration(
-                        color: SonoraColors.yellow.withValues(alpha: 0.12),
+                        color: context.palette.accent.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: Icon(
                         picked == null
                             ? Icons.upload_file_rounded
                             : Icons.audio_file_rounded,
-                        color: SonoraColors.yellow,
+                        color: context.palette.accent,
                       ),
                     ),
                     const SizedBox(width: 14),
@@ -359,7 +359,7 @@ class _ConverterScreenState extends State<ConverterScreen> {
                     Text(
                       picked == null ? 'Browse' : 'Change',
                       style: const TextStyle(
-                        color: SonoraColors.yellow,
+                        color: context.palette.accent,
                         fontSize: 11.5,
                         fontWeight: FontWeight.w700,
                       ),
@@ -524,7 +524,7 @@ class _HistoryRow extends StatelessWidget {
     final color = switch (task.status) {
       TaskStatus.completed => SonoraColors.success,
       TaskStatus.failed => SonoraColors.danger,
-      TaskStatus.running => SonoraColors.yellow,
+      TaskStatus.running => context.palette.accent,
       _ => SonoraColors.muted,
     };
     return SurfaceCard(
@@ -587,7 +587,7 @@ class _HistoryRow extends StatelessWidget {
               onPressed: onRetry,
               icon: const Icon(Icons.refresh_rounded, size: 18),
               tooltip: 'Retry',
-              color: SonoraColors.yellow,
+              color: context.palette.accent,
               visualDensity: VisualDensity.compact,
             )
           else ...<Widget>[
@@ -661,7 +661,7 @@ class _ConversionResultCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               result.warnings.join(' '),
-              style: const TextStyle(color: SonoraColors.orange, fontSize: 11),
+              style: const TextStyle(color: context.palette.secondaryAccent, fontSize: 11),
             ),
           ],
           const SizedBox(height: 10),

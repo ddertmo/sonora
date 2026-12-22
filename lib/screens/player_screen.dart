@@ -44,13 +44,19 @@ void openPlayerScreen(BuildContext context) {
 
 // Apple Music's proven preset supplies the motion the player needs while
 // playing: staggered line scroll, a karaoke highlight that fills word by word,
-// word lift/float and countdown dots in long gaps. Its `simulateTiming` splits
-// plain LRC into words so karaoke works even without word-level timestamps.
-// Only the look is overridden to Sonora's palette/white centred style:
-// yellow in the Dark theme, Aki blue (#40B3EC) in the Aki theme.
+// word lift/float and countdown dots in long gaps. Word timing is never
+// simulated (`simulateTiming: false`): word-synced lyrics arrive as QRC with
+// real per-word times, and line-only lyrics highlight by line at their real
+// timestamp instead of drifting word-by-word. Only the look is overridden to
+// Sonora's palette/white centred style: yellow in Dark, Aki blue in Aki.
 LyricPreset _lyricPresetFor(SonoraPalette palette) =>
     LyricPresets.appleMusic.copyWith(
   highlight: LyricHighlight.solid(palette.lyricHighlight, tailFadeWidth: 22),
+  wordEffects: const LyricWordEffects(
+    lift: 2.5,
+    floatAmplitude: 1.4,
+    simulateTiming: false,
+  ),
   activeTextStyle: const TextStyle(
     fontSize: 27,
     color: Colors.white,
@@ -678,7 +684,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
           onPressed: player.toggleShuffle,
           icon: const Icon(Icons.shuffle_rounded),
           color: player.shuffleEnabled
-              ? SonoraColors.yellow
+              ? context.palette.accent
               : SonoraColors.muted,
           tooltip: player.shuffleEnabled ? 'Shuffle on' : 'Shuffle off',
         ),
@@ -698,7 +704,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
               onPressed: player.togglePlayPause,
               iconSize: 42,
               style: IconButton.styleFrom(
-                backgroundColor: SonoraColors.yellow,
+                backgroundColor: context.palette.accent,
                 foregroundColor: SonoraColors.background,
                 fixedSize: const Size(74, 74),
               ),
@@ -734,7 +740,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 ? Icons.repeat_one_rounded
                 : Icons.repeat_rounded,
           ),
-          color: repeatActive ? SonoraColors.yellow : SonoraColors.muted,
+          color: repeatActive ? context.palette.accent : SonoraColors.muted,
           tooltip: switch (player.repeatMode) {
             LoopMode.off => 'Repeat off',
             LoopMode.all => 'Repeat all',
@@ -759,7 +765,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 const Icon(
                   Icons.queue_music_rounded,
                   size: 20,
-                  color: SonoraColors.yellow,
+                  color: context.palette.accent,
                 ),
                 const SizedBox(width: 8),
                 Text(
@@ -798,7 +804,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 child: isCurrent
                     ? const Icon(
                         Icons.graphic_eq_rounded,
-                        color: SonoraColors.yellow,
+                        color: context.palette.accent,
                         size: 18,
                       )
                     : Text(
@@ -815,7 +821,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontWeight: isCurrent ? FontWeight.w700 : FontWeight.w500,
-                  color: isCurrent ? SonoraColors.yellow : SonoraColors.text,
+                  color: isCurrent ? context.palette.accent : SonoraColors.text,
                   fontSize: 13.5,
                 ),
               ),
@@ -983,18 +989,16 @@ class _LyricsPanelState extends State<_LyricsPanel> {
   @override
   void initState() {
     super.initState();
-    // The parser leaves `<mm:ss.cc>` word tags in the line text, so feed it
-    // canonical, words-only LRC. Real synced lyrics keep their existing path.
-    var synced = normalizeSyncedLrc(widget.result.synced);
-    if (synced == null || synced.isEmpty) {
-      // No synced source anywhere: if the duration is known, spread the plain
-      // lines evenly so they highlight like real synced lyrics. Otherwise the
-      // plain block below is the only safe view.
-      final plain = stripPlainTimestamps(widget.result.plain) ??
-          stripPlainTimestamps(widget.result.synced);
-      synced = synthesizeSyncedLrc(plain, _durationSeconds);
-    }
-    if (synced != null && synced.isNotEmpty) {
+    // Canonical enhanced LRC (word tags preserved, [offset:] applied). When
+    // real word tags exist, convert to QRC so the view gets genuine per-word
+    // timing; line-only lyrics stay plain LRC and highlight by line. No
+    // synced source at all keeps the plain block view below — lines are
+    // never evenly spread across the track with invented timestamps.
+    final synced = normalizeSyncedLrc(widget.result.synced);
+    final totalMs = _durationSeconds > 0 ? _durationSeconds * 1000 : null;
+    final qrc = qrcFromEnhancedLrc(synced, totalDurationMs: totalMs);
+    final feed = qrc ?? synced;
+    if (feed != null && feed.isNotEmpty) {
       // Feed lyrics straight from the player's own clock via a progress
       // source: flutter_lyric then samples the (interpolated) just_audio
       // position on every display frame while playing, so a line becomes
@@ -1005,7 +1009,7 @@ class _LyricsPanelState extends State<_LyricsPanel> {
       _controller =
           LyricController(
             progressSource: _PlayerLyricProgressSource(widget.player.player),
-          )..load(synced);
+          )..load(feed);
     }
   }
 

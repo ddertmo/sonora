@@ -241,6 +241,47 @@ class PlayerService extends ChangeNotifier {
     }
   }
 
+  /// Swaps [oldId] for [updated] keeping the playback position and play
+  /// state, for handing a streaming preview over to its downloaded file.
+  /// Non-current tracks simply update in place.
+  Future<void> replaceTrackKeepingPosition(
+    String oldId,
+    LibraryTrack updated,
+  ) async {
+    final index = _queue.indexWhere((track) => track.id == oldId);
+    if (index < 0) return;
+    final wasCurrent = _currentIndex == index;
+    _queue[index] = updated;
+    if (!wasCurrent) {
+      notifyListeners();
+      return;
+    }
+    if (!_isPlayable(updated)) {
+      await clear();
+      return;
+    }
+    final position = player.position;
+    final wasPlaying = player.playing;
+    final playable = _queue.where(_isPlayable).toList(growable: false);
+    final newIndex = playable.indexWhere((track) => track.id == updated.id);
+    if (newIndex < 0) {
+      await clear();
+      return;
+    }
+    try {
+      await player.setAudioSources(
+        playable.map(_audioSource).toList(growable: false),
+        initialIndex: newIndex,
+        initialPosition: position,
+      );
+      _currentIndex = newIndex;
+      if (wasPlaying) unawaited(player.play());
+    } catch (error) {
+      _error = 'Could not continue playback: $error';
+    }
+    notifyListeners();
+  }
+
   Future<void> clear() async {
     _queue.clear();
     _currentIndex = -1;

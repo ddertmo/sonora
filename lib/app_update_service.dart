@@ -7,16 +7,19 @@ import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-/// In-app updater for Sonora, ported from OC Console Android: the CI build
-/// publishes `version.json` next to the APK in the rolling `apk-latest`
-/// release. The app compares `version_code` (the CI run number) with the
-/// installed build, downloads the new APK with progress, verifies size and
-/// SHA-256, and hands it to the system installer (which additionally
-/// verifies package name, version, and signing certificate natively).
+/// In-app updater for Sonora, ported from OC Console Android: the Aki build
+/// publishes `version.json` next to the APK in the rolling `apk-aki-latest`
+/// release (this branch's own channel — never main's `apk-latest`, whose
+/// APK is a different app id and would not install over Aki). The app
+/// compares `version_code` (the pubspec build number, bumped per Aki
+/// release) with the installed build, downloads the new APK with progress,
+/// verifies size and SHA-256, and hands it to the system installer (which
+/// additionally verifies package name, version, and signing certificate
+/// natively).
 const String sonoraVersionUrl =
-    'https://github.com/ddertmo/sonora/releases/download/apk-latest/version.json';
+    'https://github.com/ddertmo/sonora/releases/download/apk-aki-latest/version.json';
 const String sonoraApkUrl =
-    'https://github.com/ddertmo/sonora/releases/download/apk-latest/Sonora-latest.apk';
+    'https://github.com/ddertmo/sonora/releases/download/apk-aki-latest/Sonora-aki-latest.apk';
 
 const MethodChannel _installerChannel = MethodChannel('sonora/installer');
 

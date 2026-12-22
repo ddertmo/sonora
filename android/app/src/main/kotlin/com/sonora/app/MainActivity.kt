@@ -210,6 +210,32 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
 
+            "getStreamUrl" -> {
+                val url = call.argument<String>("url")
+                if (url.isNullOrBlank()) {
+                    result.error("YTDLP_ERROR", "A video URL is required.", null)
+                    return
+                }
+                runEngine("YTDLP_ERROR", result) {
+                    ensureEngine()
+                    // -g prints the direct media URL(s) without downloading, so
+                    // the app can preview the audio while the real download
+                    // runs in the background (best-audio only; ExoPlayer plays
+                    // the returned stream directly).
+                    val request = YoutubeDLRequest(url)
+                        .addOption("--format", "bestaudio[ext=m4a]/bestaudio/best")
+                        .addOption("--no-playlist")
+                        .addOption("--no-warnings")
+                        .addOption("-g")
+                    val response = YoutubeDL.getInstance().execute(request)
+                    val streamUrl = response.out.lines()
+                        .map { it.trim() }
+                        .firstOrNull { it.startsWith("http") }
+                        ?: throw IOException("The engine returned no audio stream.")
+                    mapOf("streamUrl" to streamUrl)
+                }
+            }
+
             "searchVideos" -> {
                 val input = call.argument<String>("input")?.trim()
                 if (input.isNullOrBlank()) {

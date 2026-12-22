@@ -590,13 +590,13 @@ class _Badge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
       decoration: BoxDecoration(
-        color: SonoraColors.yellow.withValues(alpha: 0.12),
+        color: context.palette.accent.withValues(alpha: 0.12),
         borderRadius: BorderRadius.circular(20),
       ),
       child: Text(
         label,
         style: const TextStyle(
-          color: SonoraColors.yellow,
+          color: context.palette.accent,
           fontSize: 10,
           fontWeight: FontWeight.w800,
         ),

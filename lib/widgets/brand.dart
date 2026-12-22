@@ -17,11 +17,11 @@ class SonoraLogo extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        gradient: SonoraColors.accentGradient,
+        gradient: context.palette.gradient,
         borderRadius: BorderRadius.circular(size * 0.28),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: SonoraColors.orange.withValues(alpha: 0.28),
+            color: context.palette.secondaryAccent.withValues(alpha: 0.28),
             blurRadius: size * 0.45,
             offset: Offset(0, size * 0.12),
           ),
@@ -49,7 +49,7 @@ class GradientText extends StatelessWidget {
     return ShaderMask(
       blendMode: BlendMode.srcIn,
       shaderCallback: (bounds) =>
-          SonoraColors.accentGradient.createShader(bounds),
+          context.palette.gradient.createShader(bounds),
       child: Text(text, style: effective),
     );
   }
@@ -161,7 +161,7 @@ class StatTile extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Icon(icon, size: 18, color: SonoraColors.yellow),
+            Icon(icon, size: 18, color: context.palette.accent),
             const SizedBox(height: 8),
             Text(
               value,
@@ -217,7 +217,7 @@ class EmptyState extends StatelessWidget {
               shape: BoxShape.circle,
               border: Border.all(color: SonoraColors.border),
             ),
-            child: Icon(icon, color: SonoraColors.yellow, size: 28),
+            child: Icon(icon, color: context.palette.accent, size: 28),
           ),
           const SizedBox(height: 14),
           Text(
@@ -462,7 +462,7 @@ class OperationProgressCard extends StatelessWidget {
               Text(
                 '${progress.percent}%',
                 style: const TextStyle(
-                  color: SonoraColors.yellow,
+                  color: context.palette.accent,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -525,7 +525,7 @@ class TrackArtwork extends StatelessWidget {
       return Container(
         width: size,
         height: size,
-        decoration: const BoxDecoration(gradient: SonoraColors.accentGradient),
+        decoration: BoxDecoration(gradient: context.palette.gradient),
         child: Icon(
           Icons.music_note_rounded,
           color: SonoraColors.background,
@@ -576,7 +576,7 @@ class StatusPill extends StatelessWidget {
   Widget build(BuildContext context) {
     final (label, color) = switch (status) {
       TaskStatus.queued => ('Queued', SonoraColors.muted),
-      TaskStatus.running => ('Running', SonoraColors.yellow),
+      TaskStatus.running => ('Running', context.palette.accent),
       TaskStatus.completed => ('Done', SonoraColors.success),
       TaskStatus.failed => ('Failed', SonoraColors.danger),
       TaskStatus.canceled => ('Canceled', SonoraColors.muted),

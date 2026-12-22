@@ -91,14 +91,14 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: SonoraColors.yellow
+                                  color: context.palette.accent
                                       .withValues(alpha: 0.12),
                                   borderRadius: BorderRadius.circular(20),
                                 ),
                                 child: Text(
                                   '${library.tracks.length}',
                                   style: const TextStyle(
-                                    color: SonoraColors.yellow,
+                                    color: context.palette.accent,
                                     fontSize: 11,
                                     fontWeight: FontWeight.w800,
                                   ),
@@ -195,7 +195,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                             child: SurfaceCard(
                             padding: const EdgeInsets.all(10),
                             borderColor: isCurrent
-                                ? SonoraColors.yellow.withValues(alpha: 0.55)
+                                ? context.palette.accent.withValues(alpha: 0.55)
                                 : SonoraColors.border,
                             onTap: () {
                               unawaited(
@@ -220,7 +220,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                           fontWeight: FontWeight.w700,
                                           fontSize: 13,
                                           color: isCurrent
-                                              ? SonoraColors.yellow
+                                              ? context.palette.accent
                                               : SonoraColors.text,
                                         ),
                                       ),
@@ -258,7 +258,7 @@ class _LibraryScreenState extends State<LibraryScreen> {
                                     isCurrent && player.isPlaying
                                         ? Icons.graphic_eq_rounded
                                         : Icons.play_arrow_rounded,
-                                    color: SonoraColors.yellow,
+                                    color: context.palette.accent,
                                   ),
                                   visualDensity: VisualDensity.compact,
                                   tooltip: 'Play',

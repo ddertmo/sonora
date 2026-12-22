@@ -228,7 +228,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       width: 48,
                       height: 48,
                       decoration: BoxDecoration(
-                        gradient: SonoraColors.accentGradient,
+                        gradient: context.palette.gradient,
                         borderRadius: BorderRadius.circular(14),
                       ),
                       child: const Icon(
@@ -293,7 +293,7 @@ class _UrlHeroCard extends StatelessWidget {
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: SonoraColors.yellow.withValues(alpha: 0.22)),
+        border: Border.all(color: context.palette.accent.withValues(alpha: 0.22)),
         gradient: const LinearGradient(
           colors: <Color>[Color(0xFF1C1A12), Color(0xFF15151D)],
           begin: Alignment.topLeft,
@@ -301,7 +301,7 @@ class _UrlHeroCard extends StatelessWidget {
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: SonoraColors.orange.withValues(alpha: 0.08),
+            color: context.palette.secondaryAccent.withValues(alpha: 0.08),
             blurRadius: 28,
             offset: const Offset(0, 10),
           ),
@@ -315,12 +315,12 @@ class _UrlHeroCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(8),
                 decoration: BoxDecoration(
-                  color: SonoraColors.yellow.withValues(alpha: 0.12),
+                  color: context.palette.accent.withValues(alpha: 0.12),
                   borderRadius: BorderRadius.circular(12),
                 ),
                 child: const Icon(
                   Icons.auto_awesome_rounded,
-                  color: SonoraColors.yellow,
+                  color: context.palette.accent,
                   size: 18,
                 ),
               ),
@@ -328,7 +328,7 @@ class _UrlHeroCard extends StatelessWidget {
               const Text(
                 'START A DOWNLOAD',
                 style: TextStyle(
-                  color: SonoraColors.yellow,
+                  color: context.palette.accent,
                   fontSize: 10.5,
                   fontWeight: FontWeight.w800,
                   letterSpacing: 1.2,
