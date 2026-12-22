@@ -84,7 +84,11 @@ class SonoraServices {
       bridge: MethodChannelPostNotificationBridge(),
       background: MethodChannelNextPostBackgroundBridge(),
     );
-    await nextPostPreview.load();
+    try {
+      await nextPostPreview.load();
+    } catch (_) {
+      // Best-effort: preview must never block app startup.
+    }
 
     return SonoraServices(
       settings: settings,

@@ -50,6 +50,11 @@ void openPlayerScreen(BuildContext context) {
 // look is overridden to Sonora's yellow/white centred style.
 final LyricPreset _sonoraLyricPreset = LyricPresets.appleMusic.copyWith(
   highlight: const LyricHighlight.solid(SonoraColors.yellow, tailFadeWidth: 22),
+  wordEffects: const LyricWordEffects(
+    lift: 2.5,
+    floatAmplitude: 1.4,
+    simulateTiming: true,
+  ),
   activeTextStyle: const TextStyle(
     fontSize: 27,
     color: Colors.white,
