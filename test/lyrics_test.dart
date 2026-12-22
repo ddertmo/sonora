@@ -522,4 +522,16 @@ lines:
       );
     });
   });
+
+  group('Synthesized synced lyrics fallback', () {
+    test('spreads plain lyric lines across track duration', () {
+      final result = synthesizeSyncedLrc('First line\nSecond line', 60);
+      expect(result, '[00:00.00]First line\n[00:30.00]Second line');
+    });
+
+    test('returns null for empty lyrics or non-positive duration', () {
+      expect(synthesizeSyncedLrc('', 60), isNull);
+      expect(synthesizeSyncedLrc('Hello', 0), isNull);
+    });
+  });
 }
